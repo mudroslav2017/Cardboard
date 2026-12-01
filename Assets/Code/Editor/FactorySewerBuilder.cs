@@ -61,6 +61,11 @@ namespace Cardboard.Editor
                 throw new InvalidOperationException("Open FactoryShift in Edit Mode.");
 
             var old = world.transform.Find(RootName);
+            if (FactorySewerModules.FindLayout(old))
+            {
+                Debug.LogWarning("FactoryShift now uses the modular sewer. Open Cardboard > Sewer Builder to edit it.");
+                return;
+            }
             if (old) Object.DestroyImmediate(old.gameObject);
             var builder = new Builder(world.transform);
             builder.Build();

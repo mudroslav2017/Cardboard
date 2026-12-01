@@ -15,7 +15,11 @@ namespace Cardboard.Editor
         public static void BakeBatch()
         {
             var scene = EditorSceneManager.OpenScene("Assets/Scenes/FactoryShift.unity");
-            Bake(Object.FindAnyObjectByType<FactoryRatHunt>());
+            var hunt = Object.FindAnyObjectByType<FactoryRatHunt>();
+            var sewer = hunt.transform.parent;
+            var modular = FactorySewerModules.FindLayout(sewer);
+            if (modular) FactorySewerMigration.UpdateRatHunt(sewer, modular);
+            else Bake(hunt);
             if (!EditorSceneManager.SaveScene(scene))
                 throw new InvalidOperationException("Could not save the rat routes in FactoryShift.");
         }

@@ -20,9 +20,14 @@ namespace Cardboard.Editor
 
         public static void Verify()
         {
-            EditorSceneManager.OpenScene("Assets/Scenes/FactoryShift.unity");
+            var scene = EditorSceneManager.OpenScene("Assets/Scenes/FactoryShift.unity");
             var game = Object.FindAnyObjectByType<CardboardFactoryGame>();
             var sewer = game.transform.Find("Sewer • maintenance tunnels");
+            if (FactorySewerModules.FindLayout(sewer))
+            {
+                FactorySewerModularVerification.Verify(scene);
+                return;
+            }
             var tiles = sewer.Find("Tunnel tiles");
             var accessGroup = sewer.Find("Maintenance hatches");
             var player = game.GetComponentsInChildren<CardboardRunner>().Single(runner => runner.isPlayer);

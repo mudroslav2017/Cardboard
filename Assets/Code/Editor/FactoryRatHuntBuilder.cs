@@ -25,6 +25,23 @@ namespace Cardboard.Editor
         };
         static readonly Vector3[] Walls = { Vector3.forward, Vector3.right, Vector3.back, Vector3.left };
 
+        internal readonly struct Placement
+        {
+            public readonly Vector3 Mouth, Inward, Den, Forage, Waste;
+            public readonly FactoryRatTarget.Route[] Routes;
+
+            public Placement(Vector3 mouth, Vector3 inward, Vector3 den, Vector3 forage, Vector3 waste,
+                FactoryRatTarget.Route[] routes = null)
+            {
+                Mouth = mouth;
+                Inward = inward;
+                Den = den;
+                Forage = forage;
+                Waste = waste;
+                Routes = routes;
+            }
+        }
+
         [MenuItem("Cardboard/Install kitchen rat hunt")]
         public static void InstallCurrent()
         {
@@ -32,6 +49,12 @@ namespace Cardboard.Editor
             var sewer = game ? game.transform.Find(FactorySewerBuilder.RootName) : null;
             if (!sewer || EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("Open FactoryShift with its sewer in Edit Mode.");
+            var modular = FactorySewerModules.FindLayout(sewer);
+            if (modular)
+            {
+                FactorySewerMigration.UpdateRatHunt(sewer, modular);
+                return;
+            }
             Install(sewer);
         }
 
@@ -54,7 +77,7 @@ namespace Cardboard.Editor
             hunt.game = game;
             game.ratHunt = hunt;
             var props = new Props();
-            hunt.targets = BuildPipes(hunt.transform, sewer, props);
+            hunt.targets = BuildPipes(hunt.transform, LegacyPlacements(sewer), props);
             FactoryRatRoamingBuilder.Bake(hunt);
             BuildEquipment(hunt, Group(RootName, camera, Vector3.zero), props);
             BuildDelivery(hunt.transform, game, props);
@@ -63,11 +86,11 @@ namespace Cardboard.Editor
             EditorSceneManager.MarkSceneDirty(game.gameObject.scene);
         }
 
-        static FactoryRatTarget[] BuildPipes(Transform root, Transform sewer, Props props)
+        static IReadOnlyList<Placement> LegacyPlacements(Transform sewer)
         {
             var tiles = sewer.Find("Tunnel tiles").Cast<Transform>().ToDictionary(tile => tile.name.Substring(0, 5));
             float floor = sewer.Find("Maintenance hatches/A • sewer landing").position.y - .18f;
-            var targets = new List<FactoryRatTarget>();
+            var placements = new List<Placement>();
             Physics.SyncTransforms();
             for (int i = 0; i < PipeTiles.Length; i++)
             {
@@ -75,6 +98,48 @@ namespace Cardboard.Editor
                 center.y = floor;
                 if (!TryFindPipe(center, i, out var mouth, out var inward, out var forage, out var waste))
                     throw new InvalidOperationException("No clear floor for rat pipe in sewer tile " + PipeTiles[i]);
+                placements.Add(new Placement(mouth, inward, mouth - inward * .43f, forage, waste));
+            }
+            return placements;
+        }
+
+        internal static void ReplaceTargets(FactoryRatHunt hunt, IReadOnlyList<Placement> placements)
+        {
+            const string generatedName = "Modular rat dens";
+            var oldGroup = hunt.transform.Find(generatedName);
+            var group = Group("New rat dens", hunt.transform, Vector3.zero);
+            FactoryRatTarget[] targets;
+            try
+            {
+                targets = BuildPipes(group, placements, new Props(reuseExisting: true));
+                foreach (var target in targets) target.ResetTarget();
+            }
+            catch
+            {
+                Object.DestroyImmediate(group.gameObject);
+                throw;
+            }
+
+            var oldObjects = hunt.transform.Cast<Transform>()
+                .Where(child => child.name.StartsWith("Rat pipe ", StringComparison.Ordinal))
+                .Select(child => child.gameObject)
+                .Concat(hunt.targets.Where(target => target && target.transform.parent == hunt.transform)
+                    .Select(target => target.gameObject)).Distinct().ToArray();
+            Undo.RegisterCompleteObjectUndo(hunt, "Обновить охоту");
+            if (oldGroup) Undo.DestroyObjectImmediate(oldGroup.gameObject);
+            foreach (var old in oldObjects) Undo.DestroyObjectImmediate(old);
+            group.name = generatedName;
+            Undo.RegisterCreatedObjectUndo(group.gameObject, "Обновить норы");
+            hunt.targets = targets;
+        }
+
+        static FactoryRatTarget[] BuildPipes(Transform root, IReadOnlyList<Placement> placements, Props props)
+        {
+            var targets = new List<FactoryRatTarget>();
+            for (int i = 0; i < placements.Count; i++)
+            {
+                var placement = placements[i];
+                Vector3 mouth = placement.Mouth, inward = placement.Inward, waste = placement.Waste;
                 var pipe = Group("Rat pipe " + (i + 1), root, mouth);
                 pipe.rotation = Quaternion.LookRotation(inward);
                 Draw(pipe, props.pipe, SewerLight, props.iron, props.rim, props.shadow);
@@ -91,9 +156,10 @@ namespace Cardboard.Editor
                 light.GetUniversalAdditionalLightData().renderingLayers = SewerLight;
 
                 var rat = Target(root, "Live rat", FactoryRatFood.LiveRat, mouth, new Vector3(.36f, .30f, .71f));
-                rat.den = mouth - inward * .43f;
+                rat.den = placement.Den;
                 rat.mouth = mouth;
-                rat.forage = forage;
+                rat.forage = placement.Forage;
+                rat.roamRoutes = placement.Routes;
                 rat.firstEmergence = .22f + i % 4 * .35f;
                 rat.ratModel = Group("Scurry pivot", rat.transform, Vector3.zero);
                 Rat(rat.ratModel, Vector3.zero, 1.98f, Quaternion.identity, props, false);
@@ -325,14 +391,16 @@ namespace Cardboard.Editor
 
         sealed class Props
         {
+            readonly bool reuseExisting;
             public readonly GameObject rat = AssetDatabase.LoadAssetAtPath<GameObject>(Folder + "Ratv2.fbx");
             public readonly GameObject claw = AssetDatabase.LoadAssetAtPath<GameObject>(Folder + "Hvatalka.fbx");
             public readonly Mesh pipe, basket;
             public readonly Material iron, rim, shadow, lens, tail, fur, mold, spoiled, waste, basketTail, basketFur;
             public readonly Material handle, jaws, wire, glove, cuff, sleeve;
 
-            public Props()
+            public Props(bool reuseExisting = false)
             {
+                this.reuseExisting = reuseExisting;
                 if (!rat || !claw) throw new InvalidOperationException("Ratv2.fbx and Hvatalka.fbx are required.");
                 pipe = Save(Pipe(), "Rat Hunt Props");
                 basket = Save(Basket(), "Wire mesh basket");
@@ -355,24 +423,32 @@ namespace Cardboard.Editor
                 sleeve = View("Work sleeve", "538277");
             }
 
-            static T Save<T>(T item, string name) where T : Object
+            T Save<T>(T item, string name) where T : Object
             {
                 item.name = name;
                 var main = AssetDatabase.LoadMainAssetAtPath(Palette);
                 var old = main ? AssetDatabase.LoadAllAssetsAtPath(Palette).OfType<T>().FirstOrDefault(asset => asset.name == name) : null;
                 if (old)
                 {
-                    EditorUtility.CopySerialized(item, old);
-                    EditorUtility.SetDirty(old);
+                    if (!reuseExisting)
+                    {
+                        EditorUtility.CopySerialized(item, old);
+                        EditorUtility.SetDirty(old);
+                    }
                     Object.DestroyImmediate(item);
                     return old;
+                }
+                if (reuseExisting)
+                {
+                    Object.DestroyImmediate(item);
+                    throw new InvalidOperationException("Rat Hunt Props is missing " + name);
                 }
                 if (main) AssetDatabase.AddObjectToAsset(item, Palette);
                 else AssetDatabase.CreateAsset(item, Palette);
                 return item;
             }
 
-            static Material Lit(string name, string color, string emission, float smoothness)
+            Material Lit(string name, string color, string emission, float smoothness)
             {
                 var material = new Material(Shader.Find("Universal Render Pipeline/Lit"));
                 material.SetColor("_BaseColor", Hex(color));
@@ -382,7 +458,7 @@ namespace Cardboard.Editor
                 return Save(material, name);
             }
 
-            static Material View(string name, string color)
+            Material View(string name, string color)
             {
                 var material = new Material(Shader.Find(CardboardMarkerHand.ShaderName));
                 material.SetColor("_BaseColor", Hex(color));
