@@ -59,14 +59,19 @@ namespace Cardboard
             stock = AddControl(models.StockControl.gameObject);
             intake = AddControl(models.IntakeControl.gameObject);
             exit = AddControl(models.ExitControl.gameObject);
-            latheMount = AddControl(models.LatheMountControl.gameObject);
-            latheButton = AddControl(models.LatheButtonControl.gameObject);
+            BindLathe();
             drillMount = AddControl(models.DrillMountControl.gameObject);
             drillButton = AddControl(models.DrillButtonControl.gameObject);
-            cutterHome = models.LatheCutter.localPosition;
             quillHome = models.DrillQuill.localPosition;
-            rotorHome = models.LatheRotor.localRotation;
             RefreshPrompts();
+        }
+
+        void BindLathe()
+        {
+            latheMount = AddControl(models.LatheMountControl.gameObject);
+            latheButton = AddControl(models.LatheButtonControl.gameObject);
+            cutterHome = models.LatheCutter.localPosition;
+            rotorHome = models.LatheRotor.localRotation;
         }
 
         static FactoryInteractable AddControl(GameObject target)
@@ -337,8 +342,8 @@ namespace Cardboard
             spindleTime += dt;
             models.LatheRotor.Rotate(Vector3.up, 390f * dt, Space.Self);
             stroke = Mathf.Max(0f, stroke - dt);
-            models.LatheCutter.localPosition = cutterHome +
-                Vector3.forward * (.75f * Mathf.Sin(Mathf.PI * stroke / StrokeDuration));
+            models.LatheCutter.localPosition = cutterHome + models.CutterTravel * Mathf.Sin(Mathf.PI * stroke / StrokeDuration);
+            PresentLatheTiming();
             if (cuts < CutTargets.Length || stroke > 0f) return;
             piece.SetStage(ProductionPieceStage.Toothed);
             SetWork(Work.LatheDone);
@@ -404,13 +409,13 @@ namespace Cardboard
             if (ride == Ride.Winding)
             {
                 float snag = Mathf.Clamp01(rideTime / StrokeDuration);
-                models.LatheCutter.localPosition = cutterHome + Vector3.forward * (.75f * Mathf.Sin(Mathf.PI * snag));
+                models.LatheCutter.localPosition = cutterHome + models.CutterTravel * Mathf.Sin(Mathf.PI * snag);
                 float acceleration = Mathf.SmoothStep(0f, 1f, rideTime / 1.35f);
                 windingAngle += Mathf.Lerp(240f, 1470f, acceleration) * dt;
                 models.LatheRotor.Rotate(Vector3.up, Mathf.Lerp(390f, 1250f, acceleration) * dt, Space.Self);
                 Vector3 spindle = models.LatheSocket.position;
                 Vector3 outward = -transform.right;
-                Vector3 radial = Quaternion.AngleAxis(windingAngle, outward) * (Vector3.up * .65f);
+                Vector3 radial = Quaternion.AngleAxis(windingAngle, models.LatheRotor.up) * (Vector3.up * .65f);
                 rider.transform.position = Vector3.Lerp(rideOrigin, spindle + outward * .45f + radial,
                     Mathf.SmoothStep(0f, 1f, rideTime / .3f));
                 PoseCrumple(Quaternion.AngleAxis(windingAngle, Vector3.forward), acceleration * .65f);
@@ -479,7 +484,8 @@ namespace Cardboard
             if (ride == Ride.None)
             {
                 position = EyePosition(models.LatheOperator.position);
-                rotation = Quaternion.LookRotation(models.LatheSocket.position - position);
+                var target = models.LatheSight ? models.LatheSight : models.LatheSocket;
+                rotation = Quaternion.LookRotation(target.position - position);
                 return true;
             }
             if (!rider) return false;
@@ -504,6 +510,7 @@ namespace Cardboard
                     game.MenuActive || game.CameraOverride)) return;
 
             bool timing = LatheRunning;
+            if (!game.MultiplayerPrototype && (timing || game.Focus == latheMount || game.Focus == latheButton)) return;
             if (!timing && (game.PlayerBlocked || (!Carrying && !NearStations()))) return;
             float scale = Mathf.Min(Screen.width / 1080f, Screen.height / 660f);
             if (scale <= 0f) return;
@@ -554,7 +561,16 @@ namespace Cardboard
             GUI.color = oldColor;
         }
 
-        internal void ConfigureCoop(bool replica) => coopReplica = replica;
+        internal void ConfigureCoop(bool replica)
+        {
+            coopReplica = replica;
+            if (!models.LatheSight) return;
+            CancelPlayer();
+            RemovePiece();
+            models.UseLegacyLathe();
+            BindLathe();
+            RefreshPrompts();
+        }
 
         internal void BindCoopOperator(CardboardRunner player, Transform lens, FactoryCoopPlayer hands)
         {
@@ -672,7 +688,11 @@ namespace Cardboard
         {
             work = next;
             RefreshPrompts();
+            PresentLatheTiming();
         }
+
+        void PresentLatheTiming() =>
+            models.PresentTiming(LatheRunning, TimingCursor, WindowCenter, WindowRadius, Cuts, Misses, StrikeResult);
 
         void RefreshPrompts()
         {

@@ -23,6 +23,8 @@ namespace Cardboard
         float sewerFallLimit;
         float surfaceStepOffset;
         public static CardboardRunner Player;
+        internal FactoryTackFall TackFall { get; set; }
+        internal bool IsTackDown => TackFall && TackFall.Active;
         public static float PartyUntil, FollowUntil;
         public static int Steps;
         public static string Mood = "Just cardboard. Just walking.";
@@ -47,6 +49,7 @@ namespace Cardboard
         public void TickMovement(float dt)
         {
             if (dt<=0) return;
+            if (IsTackDown) { velocity = Vector3.zero; speed = 0f; return; }
             var factory=CardboardFactoryGame.Instance;
             var crane = isPlayer && factory ? factory.craneJob : null;
             var production = isPlayer && factory ? factory.production : null;
@@ -138,7 +141,8 @@ namespace Cardboard
                     LeaveSewer();
                 return;
             }
-            Vector3 position=transform.position+velocity*dt;
+            Vector3 beforeStep = transform.position;
+            Vector3 position=beforeStep+velocity*dt;
             if(factory)
             {
                 bool inCanteen=position.z<CardboardFactoryWorld.CanteenNorth+.25f;
@@ -167,6 +171,9 @@ namespace Cardboard
             }
             if (!hallPhysics) position.y = 0f;
             transform.position = position;
+            if (factory && !factory.MultiplayerPrototype && factory.tackYard && characterController && characterController.enabled &&
+                factory.tackYard.CheckFootstep(this, characterController, beforeStep, position, hallPhysics ? 0f : jumpHeight))
+                return;
             // Follow the walking direction. Resting sheets keep their world orientation.
             if (!isPlayer && (!IsResting || chasing || lunchGuided))
             {

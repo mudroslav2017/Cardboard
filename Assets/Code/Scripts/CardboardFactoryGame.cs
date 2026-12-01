@@ -40,8 +40,10 @@ namespace Cardboard
         public FactoryKitchen kitchen;
         public FactoryCraneJob craneJob;
         public FactoryProductionLine production;
+        public FactoryTackYard tackYard;
         internal R82C4916 R82C4916Item { get; private set; }
-        public bool HandsBusy => (objectCarry && objectCarry.Held) || (!(MultiplayerPrototype && CoopActionLens) &&
+        public bool HandsBusy => (!MultiplayerPrototype && tackYard && tackYard.Held) ||
+            (objectCarry && objectCarry.Held) || (!(MultiplayerPrototype && CoopActionLens) &&
             ((lunch && lunch.LocalCarrying) || (production && production.Carrying && (!MultiplayerPrototype || CoopLocalProduction))));
         public bool MenuActive => mainMenu && mainMenu.BlocksGameplay;
         public bool CaptureActive => captureSequence && captureSequence.Active;
@@ -95,7 +97,9 @@ namespace Cardboard
         internal FactoryCoopPose CoopCaptureCamera { get; set; }
         public bool PlayerBlocked => MultiplayerPrototype
             ? !Application.isFocused || CoopInputBlocked || Ended
-            : MenuActive || FilmActive || Ended || IntroBusy || EndingBusy || (!CaptureActive && (DippingPart || (workbench && workbench.ConsumesMouse) || (station && station.ConsumesMouse) || (kitchen && kitchen.Preparing) || (production && production.HoldsPlayer)));
+            : MenuActive || FilmActive || Ended || IntroBusy || EndingBusy ||
+                (CardboardRunner.Player && CardboardRunner.Player.IsTackDown) ||
+                (!CaptureActive && (DippingPart || (workbench && workbench.ConsumesMouse) || (station && station.ConsumesMouse) || (kitchen && kitchen.Preparing) || (production && production.HoldsPlayer)));
         public bool CameraOverride => MultiplayerPrototype ? CoopCaptureView || CoopToolView ||
             captureSequence && captureSequence.CameraControlled || ending && ending.CameraControlled :
             (mainMenu && mainMenu.OwnsCamera) || (paperDrama && paperDrama.Active) || (!FilmActive && ((captureSequence && captureSequence.CameraControlled) || IntroBusy || (ending && ending.CameraControlled)));
@@ -148,6 +152,7 @@ namespace Cardboard
             HasPart=false;Pretending=false;Memorized=null;
             DippingPart=false;
             if(lunch) lunch.ResetLunch();
+            if(tackYard) tackYard.ResetYard();
             if(objectCarry)objectCarry.Clear();
             if(kitchen) kitchen.ResetKitchen();
             if(production) production.ResetLine();
@@ -236,7 +241,7 @@ namespace Cardboard
             CardboardRunner chosen=null;float nearest=5.5f;
             foreach(var worker in crowd.runners)
             {
-                if(!worker || worker.isPlayer || !worker.gameObject.activeInHierarchy)continue;
+                if(!worker || worker.isPlayer || worker.IsTackDown || !worker.gameObject.activeInHierarchy)continue;
                 float distance=Vector3.Distance(worker.transform.position,eyes);
                 if(distance>=nearest || Physics.Linecast(worker.transform.position+Vector3.up*1.7f,eyes,1<<8,QueryTriggerInteraction.Ignore))continue;
                 chosen=worker;nearest=distance;
@@ -249,7 +254,7 @@ namespace Cardboard
             CardboardRunner chosen=null;float nearest=float.PositiveInfinity;
             foreach(var worker in crowd.runners)
             {
-                if(!worker || worker.isPlayer || !worker.gameObject.activeInHierarchy)continue;
+                if(!worker || worker.isPlayer || worker.IsTackDown || !worker.gameObject.activeInHierarchy)continue;
                 float distance=(worker.transform.position-CardboardRunner.Player.transform.position).sqrMagnitude;
                 if(distance<nearest){nearest=distance;chosen=worker;}
             }
@@ -408,6 +413,7 @@ namespace Cardboard
         public void Interact()
         {
             if(Ended || (craneJob && craneJob.HoldsPlayer))return;
+            if(!MultiplayerPrototype && tackYard && tackYard.ArmHeld())return;
             if(kitchen && kitchen.ReturnUtensil())return;
             if(instruction && instruction.Held){instruction.Flip();return;}
             if(lunch && lunch.NearDestination)
@@ -461,6 +467,9 @@ namespace Cardboard
                     break;
                 case FactoryAction.Production:
                     if (production && production.Use(Focus, CardboardRunner.Player)) Focus = null;
+                    break;
+                case FactoryAction.TackMine:
+                    if (!MultiplayerPrototype && tackYard && Focus.TryGetComponent(out FactoryTackMine mine) && tackYard.Take(mine)) Focus = null;
                     break;
             }
         }
@@ -624,6 +633,7 @@ namespace Cardboard
         public void Capture(FactoryDeath death)
         {
             if(Ended || CaptureActive) return;
+            if(tackYard) tackYard.ReleaseHeld(false);
             var player = CardboardRunner.Player;
             if (player && player.InSewer)
             {

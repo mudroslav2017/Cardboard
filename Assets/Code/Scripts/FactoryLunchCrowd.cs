@@ -20,7 +20,7 @@ namespace Cardboard
                 if(!Active || Returning || workers==null)return false;
                 foreach(var worker in workers)
                 {
-                    if(!worker || !worker.gameObject.activeInHierarchy)continue;
+                    if(!worker || worker.IsTackDown || !worker.gameObject.activeInHierarchy)continue;
                     var p=worker.transform.position;
                     if(p.x<CardboardFactoryWorld.CanteenWest+.4f || p.x>CardboardFactoryWorld.CanteenEast-.4f ||
                         p.z>CardboardFactoryWorld.CanteenNorth-.6f || p.z<CardboardFactoryWorld.CanteenSouth+.4f)return false;
@@ -152,7 +152,9 @@ namespace Cardboard
             bool complete=true,routesDirty=false;
             for(int i=0;i<workers.Length;i++)
             {
-                var diner=diners[i];if(diner.done) continue;complete=false;
+                var diner=diners[i];
+                if(workers[i].IsTackDown){diner.done=true;continue;}
+                if(diner.done) continue;complete=false;
                 // Lunch owns the trip through the doorway; normal work AI resumes inside the workshop.
                 if(Returning && workers[i].transform.position.z>CardboardFactoryWorld.WorkshopSouth+1)
                 {diner.done=true;workers[i].PauseFor(0);continue;}

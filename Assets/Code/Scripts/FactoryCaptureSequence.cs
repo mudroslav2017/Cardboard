@@ -82,6 +82,7 @@ namespace Cardboard
             {
                 foreach(var worker in workers)
                 {
+                    if(worker.IsTackDown)continue;
                     if(FlatDistance(worker.transform.position,CardboardRunner.Player.transform.position)>1.12f)continue;
                     if(FactoryCaptureNavigation.LineBlocked(worker.transform.position+Vector3.up*1.3f,CardboardRunner.Player.transform.position+Vector3.up*1.3f))continue;
                     Grab();break;
@@ -163,7 +164,8 @@ namespace Cardboard
             CameraPosition=headStart;CameraRotation=headRotation;
             carryForward=game.station.transform.position-grabPoint;carryForward.y=0;
             if(carryForward.sqrMagnitude<.01f)carryForward=Vector3.forward;carryForward.Normalize();
-            var nearest=new List<int>();for(int i=0;i<workers.Length;i++)nearest.Add(i);
+            var nearest=new List<int>();for(int i=0;i<workers.Length;i++)if(!workers[i].IsTackDown)nearest.Add(i);
+            if(nearest.Count<3)return;
             nearest.Sort((a,b)=>FlatDistance(workers[a].transform.position,grabPoint).CompareTo(FlatDistance(workers[b].transform.position,grabPoint)));
             CarrierLeft=nearest[0];CarrierRight=nearest[1];LeverWorker=nearest[2];
             foreach(var worker in workers)worker.GetComponent<CharacterController>().enabled=false;
@@ -182,6 +184,7 @@ namespace Cardboard
             Vector3 right=Vector3.Cross(Vector3.up,carryForward).normalized;
             for(int i=0;i<workers.Length;i++)
             {
+                if(workers[i].IsTackDown)continue;
                 if(i==CarrierLeft || i==CarrierRight)
                 {
                     int side=i==CarrierLeft?-1:1;

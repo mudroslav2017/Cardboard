@@ -27,6 +27,8 @@ namespace Cardboard
         public Collider LatheButtonControl { get; private set; }
         public Collider DrillMountControl { get; private set; }
         public Collider DrillButtonControl { get; private set; }
+        public Vector3 CutterTravel { get; private set; }
+        public Transform LatheSight { get; private set; }
 
         const float PressCenter = 6.90f;
         const float ConveyorTop = .88f;
@@ -50,6 +52,10 @@ namespace Cardboard
         readonly Material blockout;
         readonly Mesh cube, cylinder;
         readonly MaterialPropertyBlock tint = new MaterialPropertyBlock();
+        Transform latheRoot, timingCursor, timingZone;
+        Renderer timingZoneInk;
+        readonly Renderer[] cutPips = new Renderer[4];
+        readonly Renderer[] missPips = new Renderer[3];
         readonly Transform[] pressRollers = new Transform[3];
         readonly List<Transform> infeedSlats = new List<Transform>();
         readonly List<Transform> outfeedSlats = new List<Transform>();
@@ -171,7 +177,103 @@ namespace Cardboard
 
         void BuildLathe()
         {
-            var lathe = Group("Cardboard template lathe", root, new Vector3(0, 0, 13.80f));
+            var lathe = latheRoot = Group("Side-on cardboard lathe", root, new Vector3(0, 0, 13.80f));
+            Color kraft = new Color(.88f, .73f, .53f);
+            Color honey = new Color(.99f, .86f, .65f);
+
+            Box("Long machine bed", lathe, new Vector3(0, .87f, 0), new Vector3(1.70f, .24f, 3.64f), kraft, true);
+            for (int i = -1; i <= 1; i += 2)
+            {
+                Box("Folded stand", lathe, new Vector3(0, .39f, i * 1.30f), new Vector3(1.25f, .78f, .36f), kraft, true);
+                Box("Dark runner seam", lathe, new Vector3(i * .49f, 1.014f, 0), new Vector3(.085f, .068f, 3.42f), Ink);
+            }
+            Box("Tall left headstock", lathe, new Vector3(.02f, 1.48f, 1.32f), new Vector3(1.40f, 1.10f, .96f), kraft, true);
+            Box("Fold-over headstock cover", lathe, new Vector3(.02f, 2.063f, 1.32f), new Vector3(1.46f, .08f, .99f), honey);
+            Round("Dark chuck ring", lathe, new Vector3(0, 1.50f, .825f), Vector3.back, .426f, .09f, Ink);
+            LatheRotor = Group("Horizontal longitudinal spindle", lathe, new Vector3(0, 1.50f, .765f));
+            LatheRotor.localRotation = Quaternion.FromToRotation(Vector3.up, Vector3.back);
+            Round("Rotating chuck plate", LatheRotor, new Vector3(0, .06f, 0), Vector3.up, .355f, .12f, honey);
+            Round("Chuck nose", LatheRotor, new Vector3(0, .157f, 0), Vector3.up, .18f, .13f, kraft);
+            Box("Witness mark on rotating spindle", LatheRotor, new Vector3(.17f, .12f, 0), new Vector3(.13f, .036f, .043f), Ink);
+            LatheSocket = Group("Seat along the horizontal spindle", LatheRotor, new Vector3(0, .224f, 0));
+
+            Box("Tool carriage under the cutter", lathe, new Vector3(-.25f, 1.105f, .15f), new Vector3(1.08f, .19f, .68f), kraft);
+            LatheCutter = Group("Cross slide toward the centre line", lathe, new Vector3(-.76f, 1.475f, .48f));
+            Box("Cutter carriage", LatheCutter, new Vector3(0, -.26f, 0), new Vector3(.42f, .18f, .34f), kraft);
+            Box("Cutter post", LatheCutter, new Vector3(0, -.115f, 0), new Vector3(.16f, .22f, .22f), honey);
+            Box("Dark cutter tip", LatheCutter, new Vector3(.137f, 0, 0), new Vector3(.235f, .072f, .077f), Ink);
+            CutterTravel = Vector3.right * .24f;
+
+            Box("Tailstock saddle", lathe, new Vector3(0, 1.10f, -1.23f), new Vector3(.95f, .20f, .78f), kraft);
+            Box("Adjustable tailstock", lathe, new Vector3(0, 1.428f, -1.24f), new Vector3(.75f, .52f, .73f), honey, true);
+            Round("Tailstock cylinder", lathe, new Vector3(0, 1.50f, -.79f), Vector3.forward, .098f, .32f, kraft);
+            Round("Tailstock adjustment wheel", lathe, new Vector3(0, 1.50f, -1.71f), Vector3.forward, .257f, .086f, kraft);
+            Round("Cross-slide handwheel", lathe, new Vector3(-.89f, 1.15f, -.12f), OperatorSide, .164f, .09f, honey);
+            Round("Dark wheel hub", lathe, new Vector3(-.944f, 1.15f, -.12f), OperatorSide, .067f, .026f, Ink);
+
+            var panel = Group("Sloped diegetic timing panel", lathe, new Vector3(-1.105f, .845f, 0));
+            panel.localRotation = Quaternion.Euler(0, 0, 22f);
+            Box("Projecting timing console", panel, Vector3.zero, new Vector3(.68f, .15f, 3.53f), kraft, true);
+            Box("Recessed guide track", panel, new Vector3(0, .079f, 0), new Vector3(.235f, .018f, 2.86f), Ink);
+            timingZone = Box("Timing window", panel, new Vector3(0, .093f, 0), new Vector3(.215f, .012f, .2f), honey);
+            timingZoneInk = timingZone.GetComponent<Renderer>();
+            timingCursor = Box("Sliding timing needle", panel, new Vector3(0, .122f, 0), new Vector3(.32f, .045f, .038f), Marking);
+            for (int i = 0; i < cutPips.Length; i++)
+                cutPips[i] = Round("Cut progress", panel, new Vector3(.213f, .086f, .16f + .124f * i), Vector3.up, .033f, .021f, Ink).GetComponent<Renderer>();
+            for (int i = 0; i < missPips.Length; i++)
+                missPips[i] = Round("Miss indicator", panel, new Vector3(.213f, .086f, -.16f - .124f * i), Vector3.up, .033f, .021f, Ink).GetComponent<Renderer>();
+            PresentTiming(false, 0, .5f, .086f, 0, 0, 0);
+
+            Round("Start key surround", lathe, new Vector3(-.69f, 1.15f, 1.44f), OperatorSide, .141f, .10f, Ink);
+            LatheMotorButton = Round("Start key", lathe, new Vector3(-.758f, 1.15f, 1.44f), OperatorSide, .097f, .07f, StartGreen);
+            LatheMountControl = Hit("Load or take from the chuck", lathe, new Vector3(-.29f, 1.55f, .46f), new Vector3(.95f, .73f, .54f));
+            LatheButtonControl = Hit("Start the lathe", lathe, new Vector3(-.83f, 1.16f, 1.44f), new Vector3(.29f, .32f, .36f));
+            LatheOperator = Group("Lathe operator feet", lathe, new Vector3(-2.78f, .015f, 0));
+            LatheSight = Group("Look across the spindle down to the panel", lathe, new Vector3(0, 1.18f, 0));
+            LatheEject = Group("Lathe ejection landing", lathe, new Vector3(-3.33f, .015f, 1.35f));
+        }
+
+        public void PresentTiming(bool running, float cursor, float target, float radius, int cuts, int misses, int result)
+        {
+            if (!timingCursor) return;
+            bool wasRunning = timingCursor.gameObject.activeSelf;
+            if (running != wasRunning)
+            {
+                timingZone.gameObject.SetActive(running);
+                timingCursor.gameObject.SetActive(running);
+            }
+            if (!running && !wasRunning) return;
+            timingCursor.localPosition = new Vector3(0, .122f, Mathf.Lerp(1.36f, -1.36f, cursor));
+            timingZone.localPosition = new Vector3(0, .093f, Mathf.Lerp(1.36f, -1.36f, target));
+            timingZone.localScale = new Vector3(.215f, .012f, 5.44f * radius);
+            Color green = new Color(.47f, .78f, .40f);
+            Color red = new Color(.88f, .33f, .23f);
+            SetPanelInk(timingZoneInk, result < 0 ? red : result > 0 ? green : new Color(1f, .75f, .30f));
+            for (int i = 0; i < cutPips.Length; i++) SetPanelInk(cutPips[i], running && i < cuts ? green : Ink);
+            for (int i = 0; i < missPips.Length; i++) SetPanelInk(missPips[i], running && i < misses ? red : Ink);
+        }
+
+        void SetPanelInk(Renderer renderer, Color color)
+        {
+            renderer.GetPropertyBlock(tint);
+            tint.SetColor(BaseColor, color);
+            renderer.SetPropertyBlock(tint);
+        }
+
+        public void UseLegacyLathe()
+        {
+            if (!LatheSight) return;
+            latheRoot.gameObject.SetActive(false);
+            Object.Destroy(latheRoot.gameObject);
+            timingCursor = null;
+            LatheSight = null;
+            BuildLegacyLathe();
+        }
+
+        void BuildLegacyLathe()
+        {
+            var lathe = latheRoot = Group("Cardboard template lathe", root, new Vector3(0, 0, 13.80f));
+            CutterTravel = Vector3.forward * .75f;
             Box("Lathe bed", lathe, new Vector3(-.06f, .83f, 0), new Vector3(1.94f, .24f, 3.40f), Deck, true);
             for (int side = -1; side <= 1; side += 2)
                 Box("Lathe pedestal", lathe, new Vector3(.02f, .40f, side * 1.06f), new Vector3(1.34f, .80f, .65f), Frame, true);

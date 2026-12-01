@@ -95,6 +95,13 @@ namespace Cardboard
             var factory=CardboardFactoryGame.Instance;
             if(factory && factory.CameraOverride)
             {ResetWalkingMotion();transform.SetPositionAndRotation(factory.CameraPosition,factory.CameraRotation);return;}
+            if (factory && !factory.MultiplayerPrototype && controller && controller.IsTackDown)
+            {
+                controller.TackFall.View(out var fallPosition, out var fallRotation);
+                ResetWalkingMotion();
+                transform.SetPositionAndRotation(fallPosition, fallRotation);
+                return;
+            }
             if(factory && factory.craneJob && (!factory.MultiplayerPrototype || factory.CoopLocalCrane) &&
                 factory.craneJob.TryGetHatchView(out var hatchPosition,out var hatchRotation))
             {ResetWalkingMotion();transform.SetPositionAndRotation(hatchPosition,hatchRotation);return;}

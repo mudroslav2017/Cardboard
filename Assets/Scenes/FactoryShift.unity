@@ -68310,6 +68310,7 @@ MonoBehaviour:
   kitchen: {fileID: 504009851}
   craneJob: {fileID: 2049420023}
   production: {fileID: 2010000014}
+  tackYard: {fileID: 2010001633}
   stations:
   - {fileID: 907493378}
   - {fileID: 2095494897}
@@ -312656,6 +312657,7 @@ Transform:
   - {fileID: 1552273142}
   - {fileID: 213672847}
   - {fileID: 2010001201}
+  - {fileID: 2010001632}
   m_Father: {fileID: 435041733}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &2049454124
@@ -331604,6 +331606,54 @@ MonoBehaviour:
   grip: {fileID: 3284679304877143272, guid: df90f6401e55d9d49bf35617cf7e1de9, type: 2}
   staples: {fileID: 2100000, guid: e81ffe8d037091b4fb9025328916ea94, type: 2}
   standCardboard: {fileID: 6772367890698985865, guid: 6671c22754901024094341117304533d, type: 2}
+--- !u!1 &2010001631
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 2010001632}
+  - component: {fileID: 2010001633}
+  m_Layer: 0
+  m_Name: Solo yard and folding tacks
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &2010001632
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2010001631}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 2049420024}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &2010001633
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2010001631}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0820b4641b724c12a3302eaf67fde65a, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::Cardboard.FactoryTackYard
+  game: {fileID: 435041731}
+  wall: {fileID: 934940}
+  cardboard: {fileID: 6772367890698985865, guid: 6671c22754901024094341117304533d, type: 2}
+  edge: {fileID: 6411174705399937183, guid: 6671c22754901024094341117304533d, type: 2}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
