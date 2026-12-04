@@ -383,7 +383,7 @@ namespace Cardboard
                     if (Stage == StationStage.Cut && !PressClosed && pressBlend <= .01f && !GuardClosed && GuardBlend <= .01f && !hasPart)
                     {
                         var partRecipe = FactoryRecipe.ForType(CutType, false);
-                        if (player == null) Game.ReceiveWorkbenchPart(partRecipe);
+                        if (player == null) Game.ReceiveWorkbenchPart(partRecipe, cutPart);
                         else player.Hand.Take(partRecipe);
                         Stage = StationStage.Empty; CutProgress = Pressure = 0; accepted = true;
                     }

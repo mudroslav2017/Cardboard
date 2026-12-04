@@ -249,7 +249,8 @@ namespace Cardboard
                     if(!Finished) { Status("EMPTY SLOT");break; }
                     if(GuardClosed || Clamped) { Status("PART HELD BY CLAMP");break; }
                     if(Game.HasPart) { Status("LEFT HAND OCCUPIED");break; }
-                    Game.ReceiveWorkbenchPart(FinishedRecipe);if(product) Destroy(product);
+                    Game.ReceiveWorkbenchPart(FinishedRecipe, product ? product.transform : output);
+                    if (product) { product.SetActive(false); Destroy(product); }
                     Layers=0;Finished=FeedRaised=false;Status("PART COLLECTED");done=true;break;
                 case WorkbenchPart.Cutter:
                     PullCutter(1);done=Finished;break;

@@ -41,9 +41,11 @@ namespace Cardboard
         public FactoryCraneJob craneJob;
         public FactoryProductionLine production;
         public FactoryTackYard tackYard;
+        [SerializeField] FactoryWaterRack waterRack;
+        [SerializeField] FactoryGearLauncher gearLauncher;
         internal R82C4916 R82C4916Item { get; private set; }
         public bool HandsBusy => (!MultiplayerPrototype && tackYard && tackYard.Held) ||
-            (objectCarry && objectCarry.Held) || (!(MultiplayerPrototype && CoopActionLens) &&
+            (objectCarry && (objectCarry.Held || !MultiplayerPrototype && (objectCarry.HeldWaterTool || objectCarry.HeldLauncher))) || (!(MultiplayerPrototype && CoopActionLens) &&
             ((lunch && lunch.LocalCarrying) || (production && production.Carrying && (!MultiplayerPrototype || CoopLocalProduction))));
         public bool MenuActive => mainMenu && mainMenu.BlocksGameplay;
         public bool CaptureActive => captureSequence && captureSequence.Active;
@@ -154,6 +156,12 @@ namespace Cardboard
             if(lunch) lunch.ResetLunch();
             if(tackYard) tackYard.ResetYard();
             if(objectCarry)objectCarry.Clear();
+            if (!MultiplayerPrototype && gearLauncher) gearLauncher.ResetLauncher();
+            if (!MultiplayerPrototype && waterRack)
+            {
+                waterRack.ResetTools();
+                foreach (var sheet in GetComponentsInChildren<FactorySoakedCardboard>(true)) sheet.ResetShift();
+            }
             if(kitchen) kitchen.ResetKitchen();
             if(production) production.ResetLine();
             if(craneJob) craneJob.ResetJob();
@@ -162,7 +170,11 @@ namespace Cardboard
                 if(kitchen && kitchen.OwnsHeld(prop))continue;
                 if(prop.workbenchPart)Destroy(prop.gameObject);else prop.ResetHome();
             }
-            foreach(var reaction in GetComponentsInChildren<FactoryWorkerImpact>())reaction.ResetReaction();
+            foreach(var reaction in GetComponentsInChildren<FactoryWorkerImpact>())
+            {
+                reaction.ResetReaction();
+                reaction.ClearStaples();
+            }
             if(instruction) instruction.ResetFloor();
             if(workbench) workbench.ResetMachine();
             if(station) station.ResetMachine();
@@ -387,6 +399,7 @@ namespace Cardboard
                 if(Focus && Focus.TryGetComponent(out FactoryKitchenControl kitchenControl))return kitchenControl.Prompt;
                 if(Focus && Focus.action==FactoryAction.Production && !string.IsNullOrEmpty(Focus.prompt))return Focus.prompt;
                 if(production && production.Carrying && (!MultiplayerPrototype || CoopLocalProduction))return production.HeldPrompt;
+                if (!MultiplayerPrototype && objectCarry && (objectCarry.HeldWaterTool || objectCarry.HeldLauncher)) return objectCarry.Prompt;
                 if(objectCarry && objectCarry.Held && (!MultiplayerPrototype || CoopLocalKitchen))return kitchen && kitchen.OwnsHeld(objectCarry.Held)?kitchen.HeldPrompt(objectCarry.Held):objectCarry.Prompt;
                 if(lunch && lunch.LocalCarrying && lunch.NearDestination)return lunch.DeliveryPrompt;
                 if(!Focus) return carryingGear && objectCarry?objectCarry.Prompt:"";
@@ -413,6 +426,11 @@ namespace Cardboard
         public void Interact()
         {
             if(Ended || (craneJob && craneJob.HoldsPlayer))return;
+            if (!MultiplayerPrototype && objectCarry && objectCarry.HeldWaterTool && objectCarry.HeldWaterTool.CanRefill)
+            {
+                objectCarry.HeldWaterTool.Refill();
+                return;
+            }
             if(!MultiplayerPrototype && tackYard && tackYard.ArmHeld())return;
             if(kitchen && kitchen.ReturnUtensil())return;
             if(instruction && instruction.Held){instruction.Flip();return;}
@@ -468,6 +486,14 @@ namespace Cardboard
                 case FactoryAction.Production:
                     if (production && production.Use(Focus, CardboardRunner.Player)) Focus = null;
                     break;
+                case FactoryAction.WaterTool:
+                    if (objectCarry && Focus.TryGetComponent(out FactoryWaterTool waterTool) && objectCarry.TakeWaterTool(waterTool))
+                        Focus = null;
+                    break;
+                case FactoryAction.GearLauncher:
+                    if (objectCarry && Focus.TryGetComponent(out FactoryGearLauncher gearTool) && objectCarry.TakeLauncher(gearTool))
+                        Focus = null;
+                    break;
                 case FactoryAction.TackMine:
                     if (!MultiplayerPrototype && tackYard && Focus.TryGetComponent(out FactoryTackMine mine) && tackYard.Take(mine)) Focus = null;
                     break;
@@ -505,7 +531,7 @@ namespace Cardboard
             Memorized=number>=1 && number<=gears.Length?gears[number-1]:null;
             if(station) station.PrintOrder(number);
         }
-        public void ReceiveWorkbenchPart(FactoryRecipe recipe)
+        public void ReceiveWorkbenchPart(FactoryRecipe recipe, Transform source = null)
         {
             HeldRecipe=recipe;HasPart=true;if(objectCarry)objectCarry.ItemReceived();
             if(carried){carried.SetActive(false);Destroy(carried);carried=null;}
@@ -514,7 +540,7 @@ namespace Cardboard
             carried.transform.localPosition=new Vector3(-.28f,-.28f,.64f);
             carried.transform.localRotation=Quaternion.Euler(12,10,0);carried.transform.localScale=Vector3.one*.24f;
             FactoryGeometry.GearVisual(carried.transform,HeldRecipe,gearMeshes,hubMeshes,gearPaper,gearEdge,gearInk);
-            carried.AddComponent<FactoryHeldGearMotion>().Initialize(this,Camera.main);
+            carried.AddComponent<FactoryHeldGearMotion>().Initialize(this,Camera.main, source);
             if(recipe.finish>0 && finishMaterials!=null && recipe.finish<=finishMaterials.Length)
                 foreach(var renderer in carried.GetComponentsInChildren<Renderer>())
                 {var materials=renderer.sharedMaterials;for(int i=0;i<materials.Length;i++)if(materials[i]==gearPaper)materials[i]=finishMaterials[recipe.finish-1];renderer.sharedMaterials=materials;}

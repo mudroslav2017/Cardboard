@@ -128,8 +128,17 @@ namespace Cardboard
             var lunch=factory && factory.lunch && factory.lunch.LocalCarrying ? factory.lunch : null;
             var sway=active && lunch?new Vector3(lunch.SwayOffset,0,0):Vector3.zero;
             float roll=active && lunch?lunch.SwayRoll:0;
-            transform.position=player.position+Vector3.up*(1.62f+(controller?controller.JumpHeight:0))+Quaternion.Euler(0,yaw,0)*(WalkingOffset+sway);
+            float fold = active && factory && !factory.MultiplayerPrototype && controller ? controller.SoakedFold : 0f;
+            float eyeHeight = Mathf.Lerp(1.62f, .49f, fold);
+            transform.position=player.position+Vector3.up*(eyeHeight+(controller?controller.JumpHeight:0))+Quaternion.Euler(0,yaw,0)*(WalkingOffset+sway)*(1f-fold*.8f);
             transform.rotation=Quaternion.Euler(pitch,yaw,0)*WalkingRotation*Quaternion.Euler(0,0,roll);
+            if (active && factory && !factory.MultiplayerPrototype && factory.objectCarry &&
+                factory.objectCarry.HeldLauncher is { } launcher && launcher)
+            {
+                Vector3 shake = launcher.CameraShake;
+                transform.position += transform.right * (shake.y * .009f) + transform.up * (shake.z * .009f);
+                transform.rotation *= Quaternion.Euler(shake);
+            }
         }
         public void AdoptCurrentView()
         {CardboardWebMouse.Configure(false,false);yaw=transform.eulerAngles.y;pitch=Mathf.DeltaAngle(0,transform.eulerAngles.x);followingForklift=false;ResetWalkingMotion();}

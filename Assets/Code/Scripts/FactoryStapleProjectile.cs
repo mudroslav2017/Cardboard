@@ -2,6 +2,7 @@ using UnityEngine;
 
 namespace Cardboard
 {
+    [DefaultExecutionOrder(120)]
     internal sealed class FactoryStapleProjectile : MonoBehaviour
     {
         const float Width = .134f;
@@ -13,7 +14,7 @@ namespace Cardboard
         const float SoloSpeed = Speed * 1.30f;
         const float SoloScale = 1.50f;
         const float GravityScale = .42f;
-        const float PropImpulse = 2.6f;
+        const float PropImpulse = 5.2f;
 
         static Mesh shape;
         static Material tracerMaterial;
@@ -21,6 +22,9 @@ namespace Cardboard
         TrailRenderer tracer;
         bool solo;
         float expiresAt;
+        FactoryWorkerImpact attached;
+        Vector3 attachmentPoint;
+        Quaternion attachmentRotation;
         Vector3 flightVelocity;
 
         internal Rigidbody Body { get; private set; }
@@ -91,6 +95,11 @@ namespace Cardboard
             if (solo && Time.time >= expiresAt) Destroy(gameObject);
         }
 
+        void LateUpdate()
+        {
+            if (attached) attached.PlaceStaple(transform, attachmentPoint, attachmentRotation);
+        }
+
         void OnCollisionEnter(Collision collision)
         {
             if (Body.isKinematic) return;
@@ -105,16 +114,19 @@ namespace Cardboard
             var target = collision.collider.GetComponentInParent<FactoryWorkerImpact>();
             if (target)
             {
-                float pinnedFor = target.ReceiveStapleImpact(direction);
-                if (pinnedFor > 0f)
+                target.ReceiveStapleImpact(direction);
+                if (target.TrackStaple(gameObject))
                 {
+                    Vector3 impact = collision.contactCount > 0 ? collision.GetContact(0).point : Body.position;
+                    Vector3 point = target.StapleContact(impact, direction) - direction * (Length * SoloScale * .24f);
                     Transform mount = target.StapleMount;
-                    Vector3 mark = mount.InverseTransformPoint(Body.position);
-                    mark.z = Length * SoloScale * .45f;
                     Body.interpolation = RigidbodyInterpolation.None;
                     transform.SetParent(mount, true);
-                    transform.SetLocalPositionAndRotation(mark, Quaternion.Euler(0f, 180f, 0f));
-                    expiresAt = Time.time + pinnedFor;
+                    attached = target;
+                    attachmentPoint = mount.InverseTransformPoint(point);
+                    attachmentRotation = Quaternion.Inverse(mount.rotation) * transform.rotation;
+                    expiresAt = float.PositiveInfinity;
+                    target.PlaceStaple(transform, attachmentPoint, attachmentRotation);
                 }
                 return;
             }

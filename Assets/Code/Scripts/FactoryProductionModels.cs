@@ -4,31 +4,32 @@ using UnityEngine.Rendering;
 
 namespace Cardboard
 {
+    [System.Serializable]
     internal sealed class FactoryProductionModels
     {
-        public Transform Stock { get; private set; }
-        public Transform Intake { get; private set; }
-        public Transform Nip { get; private set; }
-        public Transform Exit { get; private set; }
-        public Transform OutfeedEnd { get; private set; }
-        public Transform LatheRotor { get; private set; }
-        public Transform LatheSocket { get; private set; }
-        public Transform LatheCutter { get; private set; }
-        public Transform LatheOperator { get; private set; }
-        public Transform LatheEject { get; private set; }
-        public Transform LatheMotorButton { get; private set; }
-        public Transform DrillSocket { get; private set; }
-        public Transform DrillQuill { get; private set; }
-        public Transform DrillMotorButton { get; private set; }
-        public Collider StockControl { get; private set; }
-        public Collider IntakeControl { get; private set; }
-        public Collider ExitControl { get; private set; }
-        public Collider LatheMountControl { get; private set; }
-        public Collider LatheButtonControl { get; private set; }
-        public Collider DrillMountControl { get; private set; }
-        public Collider DrillButtonControl { get; private set; }
-        public Vector3 CutterTravel { get; private set; }
-        public Transform LatheSight { get; private set; }
+        [field: SerializeField] public Transform Stock { get; private set; }
+        [field: SerializeField] public Transform Intake { get; private set; }
+        [field: SerializeField] public Transform Nip { get; private set; }
+        [field: SerializeField] public Transform Exit { get; private set; }
+        [field: SerializeField] public Transform OutfeedEnd { get; private set; }
+        public Transform LatheRotor { get => Lathe.LatheRotor; private set => Lathe.LatheRotor = value; }
+        public Transform LatheSocket { get => Lathe.LatheSocket; private set => Lathe.LatheSocket = value; }
+        public Transform LatheCutter { get => Lathe.LatheCutter; private set => Lathe.LatheCutter = value; }
+        public Transform LatheOperator { get => Lathe.LatheOperator; private set => Lathe.LatheOperator = value; }
+        public Transform LatheEject { get => Lathe.LatheEject; private set => Lathe.LatheEject = value; }
+        public Transform LatheMotorButton { get => Lathe.LatheMotorButton; private set => Lathe.LatheMotorButton = value; }
+        [field: SerializeField] public Transform DrillSocket { get; private set; }
+        [field: SerializeField] public Transform DrillQuill { get; private set; }
+        [field: SerializeField] public Transform DrillMotorButton { get; private set; }
+        [field: SerializeField] public Collider StockControl { get; private set; }
+        [field: SerializeField] public Collider IntakeControl { get; private set; }
+        [field: SerializeField] public Collider ExitControl { get; private set; }
+        public Collider LatheMountControl { get => Lathe.LatheMountControl; private set => Lathe.LatheMountControl = value; }
+        public Collider LatheButtonControl { get => Lathe.LatheButtonControl; private set => Lathe.LatheButtonControl = value; }
+        [field: SerializeField] public Collider DrillMountControl { get; private set; }
+        [field: SerializeField] public Collider DrillButtonControl { get; private set; }
+        public Vector3 CutterTravel { get => Lathe.CutterTravel; private set => Lathe.CutterTravel = value; }
+        public Transform LatheSight { get => Lathe.LatheSight; private set => Lathe.LatheSight = value; }
 
         const float PressCenter = 6.90f;
         const float ConveyorTop = .88f;
@@ -48,17 +49,41 @@ namespace Cardboard
         static readonly Color StartGreen = new Color(.36f, .71f, .42f);
         static readonly Color DrillOrange = new Color(.83f, .52f, .25f);
 
+        [System.Serializable]
+        sealed class LatheParts
+        {
+            public Transform root;
+            public Transform LatheRotor;
+            public Transform LatheSocket;
+            public Transform LatheCutter;
+            public Transform LatheOperator;
+            public Transform LatheEject;
+            public Transform LatheMotorButton;
+            public Collider LatheMountControl;
+            public Collider LatheButtonControl;
+            public Vector3 CutterTravel;
+            public Transform LatheSight;
+        }
+
+        [SerializeField] LatheParts soloLathe = new LatheParts();
+        [SerializeField] LatheParts coopLathe = new LatheParts();
+        bool legacy;
+        LatheParts Lathe => legacy ? coopLathe : soloLathe;
+        public Collider CoopLatheMountControl => coopLathe.LatheMountControl;
+        public Collider CoopLatheButtonControl => coopLathe.LatheButtonControl;
+
         readonly Transform root;
         readonly Material blockout;
         readonly Mesh cube, cylinder;
-        readonly MaterialPropertyBlock tint = new MaterialPropertyBlock();
-        Transform latheRoot, timingCursor, timingZone;
-        Renderer timingZoneInk;
-        readonly Renderer[] cutPips = new Renderer[4];
-        readonly Renderer[] missPips = new Renderer[3];
-        readonly Transform[] pressRollers = new Transform[3];
-        readonly List<Transform> infeedSlats = new List<Transform>();
-        readonly List<Transform> outfeedSlats = new List<Transform>();
+        MaterialPropertyBlock tint;
+        MaterialPropertyBlock Tint => tint ??= new MaterialPropertyBlock();
+        [SerializeField] Transform timingCursor, timingZone;
+        [SerializeField] Renderer timingZoneInk;
+        [SerializeField] Renderer[] cutPips = new Renderer[4];
+        [SerializeField] Renderer[] missPips = new Renderer[3];
+        [SerializeField] Transform[] pressRollers = new Transform[3];
+        [SerializeField] List<Transform> infeedSlats = new List<Transform>();
+        [SerializeField] List<Transform> outfeedSlats = new List<Transform>();
 
         public FactoryProductionModels(Transform root, Material blockout)
         {
@@ -70,6 +95,10 @@ namespace Cardboard
             BuildStock();
             BuildPress();
             BuildLathe();
+            legacy = true;
+            BuildLegacyLathe();
+            coopLathe.root.gameObject.SetActive(false);
+            legacy = false;
             BuildDrill();
         }
 
@@ -177,7 +206,7 @@ namespace Cardboard
 
         void BuildLathe()
         {
-            var lathe = latheRoot = Group("Side-on cardboard lathe", root, new Vector3(0, 0, 13.80f));
+            var lathe = Lathe.root = Group("Side-on cardboard lathe", root, new Vector3(0, 0, 13.80f));
             Color kraft = new Color(.88f, .73f, .53f);
             Color honey = new Color(.99f, .86f, .65f);
 
@@ -235,7 +264,7 @@ namespace Cardboard
 
         public void PresentTiming(bool running, float cursor, float target, float radius, int cuts, int misses, int result)
         {
-            if (!timingCursor) return;
+            if (legacy || !timingCursor) return;
             bool wasRunning = timingCursor.gameObject.activeSelf;
             if (running != wasRunning)
             {
@@ -255,24 +284,21 @@ namespace Cardboard
 
         void SetPanelInk(Renderer renderer, Color color)
         {
-            renderer.GetPropertyBlock(tint);
-            tint.SetColor(BaseColor, color);
-            renderer.SetPropertyBlock(tint);
+            renderer.GetPropertyBlock(Tint);
+            Tint.SetColor(BaseColor, color);
+            renderer.SetPropertyBlock(Tint);
         }
 
         public void UseLegacyLathe()
         {
-            if (!LatheSight) return;
-            latheRoot.gameObject.SetActive(false);
-            Object.Destroy(latheRoot.gameObject);
-            timingCursor = null;
-            LatheSight = null;
-            BuildLegacyLathe();
+            soloLathe.root.gameObject.SetActive(false);
+            coopLathe.root.gameObject.SetActive(true);
+            legacy = true;
         }
 
         void BuildLegacyLathe()
         {
-            var lathe = latheRoot = Group("Cardboard template lathe", root, new Vector3(0, 0, 13.80f));
+            var lathe = Lathe.root = Group("Cardboard template lathe", root, new Vector3(0, 0, 13.80f));
             CutterTravel = Vector3.forward * .75f;
             Box("Lathe bed", lathe, new Vector3(-.06f, .83f, 0), new Vector3(1.94f, .24f, 3.40f), Deck, true);
             for (int side = -1; side <= 1; side += 2)
@@ -373,9 +399,9 @@ namespace Cardboard
             var renderer = part.gameObject.AddComponent<MeshRenderer>();
             renderer.sharedMaterial = blockout;
             CardboardSurface.Configure(renderer);
-            tint.SetColor(BaseColor, color);
-            tint.SetVector(BaseMapTransform, new Vector4(tiling.x, tiling.y, .23f, .23f));
-            renderer.SetPropertyBlock(tint);
+            Tint.SetColor(BaseColor, color);
+            Tint.SetVector(BaseMapTransform, new Vector4(tiling.x, tiling.y, .23f, .23f));
+            renderer.SetPropertyBlock(Tint);
             return part;
         }
 
@@ -385,7 +411,7 @@ namespace Cardboard
             var template = GameObject.CreatePrimitive(type);
             template.SetActive(false);
             var mesh = template.GetComponent<MeshFilter>().sharedMesh;
-            Object.Destroy(template);
+            Object.DestroyImmediate(template);
             return mesh;
         }
 

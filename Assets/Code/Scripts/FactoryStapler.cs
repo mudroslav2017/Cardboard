@@ -17,16 +17,19 @@ namespace Cardboard
         // Bring the sole toward the view, with the free end of the lever hanging down.
         static readonly Quaternion HeldTurn = Quaternion.Euler(-90f, 0f, 0f);
 
-        FactoryStaplerModel model;
-        FactoryPhysicsProp prop;
-        FactoryInteractable pickup;
-        BoxCollider hitbox;
+        [SerializeField] FactoryStaplerModel model;
+        [SerializeField] FactoryPhysicsProp prop;
+        [SerializeField] FactoryInteractable pickup;
+        [SerializeField] BoxCollider hitbox;
         Stroke stroke;
+        FactoryPickupMotion pickupMotion;
         float compression;
         GUIStyle promptStyle;
 
-        void Awake()
+#if UNITY_EDITOR
+        public void BakeSceneObjects()
         {
+            if (prop) return;
             var stand = GameObject.CreatePrimitive(PrimitiveType.Cube);
             stand.name = "Kraft stand for the stapler";
             stand.transform.SetParent(transform.parent, false);
@@ -48,15 +51,18 @@ namespace Cardboard
             pickup.prompt = "E - PICK UP STAPLER";
         }
 
-        internal void BeginGrip(Transform lens)
+#endif
+
+        internal void BeginGrip(Transform lens, bool smoothPickup = false)
         {
             var body = prop.Body;
+            if (smoothPickup) pickupMotion.Begin(transform);
             body.linearVelocity = body.angularVelocity = Vector3.zero;
             body.interpolation = RigidbodyInterpolation.None;
             body.collisionDetectionMode = CollisionDetectionMode.Discrete;
             body.isKinematic = true;
             body.detectCollisions = false;
-            SetGripPose(lens.TransformPoint(HeldOffset), lens.rotation * HeldTurn);
+            if (!smoothPickup) SetGripPose(lens.TransformPoint(HeldOffset), lens.rotation * HeldTurn);
         }
 
         internal void EndGrip()
@@ -66,6 +72,7 @@ namespace Cardboard
             body.interpolation = RigidbodyInterpolation.Interpolate;
             body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
             body.detectCollisions = true;
+            pickupMotion = default;
             stroke = Stroke.Rest;
             compression = 0f;
             model.SetSqueeze(0f);
@@ -80,6 +87,13 @@ namespace Cardboard
         {
             Vector3 targetPosition = lens.TransformPoint(HeldOffset);
             Quaternion targetRotation = lens.rotation * HeldTurn;
+            if (pickupMotion.Active)
+            {
+                var pose = pickupMotion.Advance(targetPosition, targetRotation, dt);
+                SetGripPose(pose.position, pose.rotation);
+                return;
+            }
+
             float follow = 1f - Mathf.Exp(-GripFollowRate * dt);
             Vector3 position = Vector3.Lerp(transform.position, targetPosition, follow);
             Quaternion rotation = Quaternion.Slerp(transform.rotation, targetRotation, follow);

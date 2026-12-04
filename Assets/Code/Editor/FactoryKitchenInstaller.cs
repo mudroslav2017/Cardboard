@@ -172,6 +172,7 @@ namespace Cardboard.Editor
             var light = Node(root, "Kitchen work light", new Vector3(0, 3.1f, -.62f)).gameObject.AddComponent<Light>();
             light.type = LightType.Point; light.range = 4.7f; light.intensity = 3.1f; light.color = Hex("FFE2BB");
             SpaceWorkAreas(kitchen);
+            FactoryWorkshopAuthoring.BakeKitchen(kitchen);
             EditorSceneManager.MarkSceneDirty(game.gameObject.scene);
         }
 

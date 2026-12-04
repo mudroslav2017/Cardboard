@@ -51,7 +51,7 @@ namespace Cardboard
             if(!game || game.HandsBusy || game.HasPart || (!game.MultiplayerPrototype && game.PlayerBlocked) ||
                 game.CaptureActive || game.Ended)return false;
             if(workbenchPart)
-            {game.ReceiveWorkbenchPart(recipe);gameObject.SetActive(false);Destroy(gameObject);return true;}
+            {game.ReceiveWorkbenchPart(recipe, transform);gameObject.SetActive(false);Destroy(gameObject);return true;}
             return game.objectCarry && game.objectCarry.Take(this);
         }
         internal void BeginCarry()

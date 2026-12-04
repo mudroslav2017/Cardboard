@@ -19,7 +19,7 @@ namespace Cardboard
         const float StrokeDuration = .18f;
         static readonly float[] CutTargets = { .42f, .68f, .35f, .60f };
 
-        FactoryProductionModels models;
+        [SerializeField] FactoryProductionModels models;
         FactoryProductionPiece piece;
         FactoryInteractable stock, intake, exit, latheMount, latheButton, drillMount, drillButton;
         Work work;
@@ -53,23 +53,34 @@ namespace Cardboard
         internal int StrikeResult => stroke > 0f ? strikeResult : 0;
         internal string HeldPrompt => "RMB - PUT DOWN  /  LMB - THROW";
 
+#if UNITY_EDITOR
+        public void BakeSceneObjects()
+        {
+            if (models?.Stock) return;
+            models = new FactoryProductionModels(transform, blockout);
+            foreach (var target in new[] { models.StockControl, models.IntakeControl, models.ExitControl,
+                models.LatheMountControl, models.LatheButtonControl, models.CoopLatheMountControl,
+                models.CoopLatheButtonControl, models.DrillMountControl, models.DrillButtonControl })
+                AddControl(target.gameObject);
+        }
+#endif
+
         void Awake()
         {
-            models = new FactoryProductionModels(transform, blockout);
-            stock = AddControl(models.StockControl.gameObject);
-            intake = AddControl(models.IntakeControl.gameObject);
-            exit = AddControl(models.ExitControl.gameObject);
+            stock = models.StockControl.GetComponent<FactoryInteractable>();
+            intake = models.IntakeControl.GetComponent<FactoryInteractable>();
+            exit = models.ExitControl.GetComponent<FactoryInteractable>();
             BindLathe();
-            drillMount = AddControl(models.DrillMountControl.gameObject);
-            drillButton = AddControl(models.DrillButtonControl.gameObject);
+            drillMount = models.DrillMountControl.GetComponent<FactoryInteractable>();
+            drillButton = models.DrillButtonControl.GetComponent<FactoryInteractable>();
             quillHome = models.DrillQuill.localPosition;
             RefreshPrompts();
         }
 
         void BindLathe()
         {
-            latheMount = AddControl(models.LatheMountControl.gameObject);
-            latheButton = AddControl(models.LatheButtonControl.gameObject);
+            latheMount = models.LatheMountControl.GetComponent<FactoryInteractable>();
+            latheButton = models.LatheButtonControl.GetComponent<FactoryInteractable>();
             cutterHome = models.LatheCutter.localPosition;
             rotorHome = models.LatheRotor.localRotation;
         }
@@ -182,12 +193,13 @@ namespace Cardboard
                 // Feed the existing repair and finishing loop with the production line's round-hub gear.
                 var recipe = FactoryRecipe.ForType(3, false);
                 if (game.MultiplayerPrototype) coopHands.Hand.Take(recipe);
-                else game.ReceiveWorkbenchPart(recipe);
+                else game.ReceiveWorkbenchPart(recipe, piece.transform);
                 RemovePiece();
                 return true;
             }
             if (!game.MultiplayerPrototype && CardboardMarker.Instance) CardboardMarker.Instance.SetDrawingMode(false);
-            piece.Hold(lens, new Vector3(-.29f, -.44f, .86f), Quaternion.Euler(-19f, 13f, -10f));
+            piece.Hold(lens, new Vector3(-.29f, -.44f, .86f), Quaternion.Euler(-19f, 13f, -10f),
+                smoothPickup: !game.MultiplayerPrototype);
             pickedUpFrame = Time.frameCount;
             SetWork(Work.InHand);
             return true;
@@ -199,6 +211,11 @@ namespace Cardboard
             if (lens && thrown) velocity = lens.forward * 6f + Vector3.up * .35f;
             piece.Release(transform, velocity);
             SetWork(Work.Loose);
+        }
+
+        void LateUpdate()
+        {
+            if (Carrying && !game.CameraOverride) piece.TickPickup(Time.deltaTime);
         }
 
         void Update()

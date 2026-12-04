@@ -70,25 +70,42 @@ namespace Cardboard
             return piece;
         }
 
-        internal void Hold(Transform anchor, Vector3 localPosition, Quaternion localRotation)
+        FactoryPickupMotion pickupMotion;
+        Pose grip;
+
+        internal void Hold(Transform anchor, Vector3 localPosition, Quaternion localRotation, bool smoothPickup = false)
         {
             if (IsLoose)
             {
                 Body.linearVelocity = Vector3.zero;
                 Body.angularVelocity = Vector3.zero;
             }
+            pickupMotion = default;
+            if (smoothPickup) pickupMotion.Begin(transform);
             Body.detectCollisions = false;
             Body.interpolation = RigidbodyInterpolation.None;
             Body.collisionDetectionMode = CollisionDetectionMode.Discrete;
             Body.isKinematic = true;
-            transform.SetParent(anchor, false);
-            transform.SetLocalPositionAndRotation(localPosition, localRotation);
+            transform.SetParent(anchor, smoothPickup);
+            grip = new Pose(localPosition, localRotation);
+            if (!smoothPickup) transform.SetLocalPositionAndRotation(localPosition, localRotation);
             Body.position = transform.position;
             Body.rotation = transform.rotation;
         }
 
+        internal void TickPickup(float dt)
+        {
+            if (!pickupMotion.Active) return;
+            var anchor = transform.parent;
+            var pose = pickupMotion.Advance(anchor.TransformPoint(grip.position), anchor.rotation * grip.rotation, dt);
+            transform.SetPositionAndRotation(pose.position, pose.rotation);
+            Body.position = pose.position;
+            Body.rotation = pose.rotation;
+        }
+
         internal void Release(Transform workshopParent, Vector3 velocity = default)
         {
+            pickupMotion = default;
             transform.SetParent(workshopParent, true);
             Body.position = transform.position;
             Body.rotation = transform.rotation;
@@ -168,6 +185,27 @@ namespace Cardboard
                 points[i * ToothAngles.Length + corner] = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * distance;
             }
             return points;
+        }
+
+        // The launcher uses the same toothed outline and bore as the finished factory gear.
+        const float LauncherScale = .35f;
+        internal const float LauncherRadius = ToothRadius * LauncherScale;
+        internal const float LauncherHalfThickness = SheetThickness * LauncherScale * .5f;
+
+        public static Mesh CreateLauncherGear()
+        {
+            var mesh = BuildGear(SheetThickness, true);
+            var vertices = mesh.vertices;
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                var p = vertices[i];
+                vertices[i] = new Vector3(p.x, p.z, -p.y) * LauncherScale;
+            }
+            mesh.name = "Cardboard launcher gear";
+            mesh.vertices = vertices;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
         }
 
         static Mesh BuildGear(float thickness, bool bored)

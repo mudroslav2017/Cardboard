@@ -19,6 +19,7 @@ namespace Cardboard
         Collider[] trayShapes;
         Quaternion targetRotation;
         Vector3 targetPosition,previousTargetPosition;
+        FactoryPickupMotion pickupMotion;
         float balanceInput,clickDirection,clickRemaining,correctionRemaining;
         Quaternion Heading=>Quaternion.Euler(0,targetRotation.eulerAngles.y,0);
         public float RollDegrees
@@ -63,13 +64,19 @@ namespace Cardboard
         }
         public void ResetContents()
         {
+            pickupMotion = default;
             Active=Carrying=false;OutsideTime=0;ClearBalanceInput();RestorePlayerCollision();Freeze(body);
             AttachContents();
         }
-        public void Begin(Vector3 position,Quaternion rotation)
+        public void Begin(Vector3 position,Quaternion rotation,bool smoothPickup=false)
         {
-            Freeze(body);transform.SetPositionAndRotation(position,rotation);body.position=position;body.rotation=rotation;
-            targetPosition=previousTargetPosition=position;targetRotation=rotation;Active=Carrying=true;OutsideTime=0;ClearBalanceInput();
+            pickupMotion = default;
+            if (smoothPickup) pickupMotion.Begin(transform);
+            Freeze(body);
+            var initial = pickupMotion.Advance(position, rotation, 0f);
+            transform.SetPositionAndRotation(initial.position, initial.rotation);
+            body.position = initial.position; body.rotation = initial.rotation;
+            targetPosition=position;previousTargetPosition=initial.position;targetRotation=rotation;Active=Carrying=true;OutsideTime=0;ClearBalanceInput();
             body.isKinematic=false;body.useGravity=true;body.constraints=RigidbodyConstraints.None;
             body.collisionDetectionMode=CollisionDetectionMode.ContinuousDynamic;body.linearDamping=.3f;body.angularDamping=1;body.maxAngularVelocity=6;
             body.WakeUp();
@@ -88,12 +95,13 @@ namespace Cardboard
         {
             if(!Carrying || !body || dt<=0)return;
             // Hands supply a soft force in all three axes; collisions and inertia remain physical.
-            Vector3 targetVelocity=Vector3.ClampMagnitude((targetPosition-previousTargetPosition)/dt,5);
-            previousTargetPosition=targetPosition;
-            Vector3 acceleration=(targetPosition-body.position)*160+(targetVelocity-body.linearVelocity)*24-Physics.gravity;
+            var target = pickupMotion.Advance(targetPosition, targetRotation, dt);
+            Vector3 targetVelocity=Vector3.ClampMagnitude((target.position-previousTargetPosition)/dt,5);
+            previousTargetPosition=target.position;
+            Vector3 acceleration=(target.position-body.position)*160+(targetVelocity-body.linearVelocity)*24-Physics.gravity;
             body.AddForce(Vector3.ClampMagnitude(acceleration,100),ForceMode.Acceleration);
             Vector3 forward=Heading*Vector3.forward;
-            var error=targetRotation*Quaternion.Inverse(body.rotation);
+            var error=target.rotation*Quaternion.Inverse(body.rotation);
             if(error.w<0)error=new Quaternion(-error.x,-error.y,-error.z,-error.w);
             error.ToAngleAxis(out float angle,out Vector3 axis);
             Vector3 correction=axis.sqrMagnitude>.001f?axis*(Mathf.DeltaAngle(0,angle)*Mathf.Deg2Rad):Vector3.zero;
@@ -133,6 +141,7 @@ namespace Cardboard
         }
         public void Park(Transform place)
         {
+            pickupMotion = default;
             Active=Carrying=false;ClearBalanceInput();Freeze(body);
             body.position=place.position;body.rotation=place.rotation;transform.SetPositionAndRotation(place.position,place.rotation);
             AttachContents();
@@ -140,6 +149,7 @@ namespace Cardboard
         }
         public void ReleaseTray()
         {
+            pickupMotion = default;
             Carrying=false;Active=true;ClearBalanceInput();
             body.isKinematic=false;body.useGravity=true;body.collisionDetectionMode=CollisionDetectionMode.ContinuousDynamic;body.WakeUp();
             foreach(var item in contents)

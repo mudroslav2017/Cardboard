@@ -25,7 +25,6 @@ namespace Cardboard
         readonly RaycastHit[] contacts = new RaycastHit[32];
         CardboardRunner driver;
         FactoryCraneLoad carried;
-        PhysicsMaterial tireMaterial;
         Vector3 loadOffset;
         Vector2 driveInput;
         float frontAxle, rearAxle;
@@ -46,7 +45,24 @@ namespace Cardboard
             body.solverIterations = 16;
             body.solverVelocityIterations = 8;
 
-            tireMaterial = new PhysicsMaterial("Forklift tire contact")
+            foreach (var wheel in wheelDrums)
+            {
+                float axle = transform.InverseTransformPoint(wheel.position).z;
+                if (axle > 0f) frontAxle = axle;
+                else rearAxle = axle;
+            }
+            body.ResetInertiaTensor();
+            var inertia = body.inertiaTensor;
+            body.inertiaTensorRotation = Quaternion.identity;
+            body.inertiaTensor = inertia;
+            body.constraints = RigidbodyConstraints.FreezeRotationX | RigidbodyConstraints.FreezeRotationZ;
+        }
+
+#if UNITY_EDITOR
+        public void BakeSceneObjects()
+        {
+            if (GetComponents<SphereCollider>().Length == wheelDrums.Length) return;
+            var tireMaterial = new PhysicsMaterial("Forklift tire contact")
             {
                 // Traction is applied at the axles so steering does not fight static contact friction.
                 dynamicFriction = 0f,
@@ -61,20 +77,9 @@ namespace Cardboard
                 contact.center = new Vector3(hub.x, ContactRadius, hub.z);
                 contact.radius = ContactRadius;
                 contact.sharedMaterial = tireMaterial;
-                if (hub.z > 0f) frontAxle = hub.z;
-                else rearAxle = hub.z;
             }
-            body.ResetInertiaTensor();
-            var inertia = body.inertiaTensor;
-            body.inertiaTensorRotation = Quaternion.identity;
-            body.inertiaTensor = inertia;
-            body.constraints = RigidbodyConstraints.FreezeRotationX | RigidbodyConstraints.FreezeRotationZ;
         }
-
-        void OnDestroy()
-        {
-            if (tireMaterial) Destroy(tireMaterial);
-        }
+#endif
 
         internal bool TryGetDriverSeat(Transform player, out Vector3 position, out float yaw)
         {

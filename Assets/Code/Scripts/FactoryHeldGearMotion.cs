@@ -13,8 +13,9 @@ namespace Cardboard
         CardboardCamera walking;
         CardboardFactoryGame game;
         bool initialized,sampled;
+        FactoryPickupMotion pickupMotion;
 
-        public void Initialize(CardboardFactoryGame owner,Camera camera)
+        public void Initialize(CardboardFactoryGame owner,Camera camera,Transform source=null)
         {
             game=owner;lens=camera;walking=camera.GetComponent<CardboardCamera>();
             home=transform.localPosition;homeRotation=transform.localRotation;initialized=true;
@@ -25,13 +26,28 @@ namespace Cardboard
                 properties.SetFloat("_Cull",0);renderer.SetPropertyBlock(properties);
             }
             ResetInertia();
+            if (source && !owner.MultiplayerPrototype)
+            {
+                pickupMotion.Begin(source);
+                transform.SetPositionAndRotation(source.position, source.rotation);
+            }
         }
         void LateUpdate(){RefreshPose(Time.unscaledDeltaTime);}
         public void RefreshPose(float dt)
         {
             if(!initialized || !lens)return;
             if(game && (game.MenuActive && !game.MultiplayerPrototype || game.CaptureActive || game.Ended))
-            {ResetInertia();return;}
+            {
+                if (!pickupMotion.Active) ResetInertia();
+                return;
+            }
+            if (pickupMotion.Active)
+            {
+                var view = lens.transform;
+                var pose = pickupMotion.Advance(view.TransformPoint(home), view.rotation * homeRotation, dt);
+                transform.SetPositionAndRotation(pose.position, pose.rotation);
+                return;
+            }
             var position=lens.transform.position;var rotation=lens.transform.rotation;
             if(!sampled || dt<=0 || dt>.15f || Vector3.Distance(position,previousPosition)>1.5f ||
                 Quaternion.Angle(previousRotation,rotation)>55)
@@ -67,6 +83,6 @@ namespace Cardboard
             if(initialized){transform.localPosition=home;transform.localRotation=homeRotation;}
         }
         void OnEnable(){ResetInertia();}
-        void OnDisable(){ResetInertia();}
+        void OnDisable(){pickupMotion=default;ResetInertia();}
     }
 }

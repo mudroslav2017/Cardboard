@@ -15,14 +15,16 @@ namespace Cardboard
             public Transform visual;
         }
 
+        [System.Serializable]
         sealed class Place
         {
             public FactoryPhysicsProp bowl;
             public Transform bowlHome, liquid, tray;
             public Collider trayTarget;
-            public bool full, onTray, trayLoaded;
-            public Transform bite;
-            public Vector3 biteHome;
+            [System.NonSerialized] public bool full, onTray, trayLoaded;
+            [System.NonSerialized] public Pose trayHome;
+            [System.NonSerialized] public Transform bite;
+            [System.NonSerialized] public Vector3 biteHome;
             public readonly List<Ingredient> contents = new List<Ingredient>();
         }
 
@@ -31,14 +33,14 @@ namespace Cardboard
         internal bool LadleBusy => ladleAction != LadleAction.None;
         public int Filled { get; private set; }
         public int Plated { get; private set; }
-        readonly Place[] places = new Place[FactoryKitchen.BowlsPerPot];
+        [SerializeField] Place[] places = new Place[FactoryKitchen.BowlsPerPot];
         readonly List<Ingredient> ingredients = new List<Ingredient>();
         readonly List<Ingredient> potContents = new List<Ingredient>();
         readonly List<Ingredient> scoop = new List<Ingredient>();
         readonly int[] trayBowl = new int[FactoryKitchen.BowlsPerPot];
         int ratsInPot, potatoesInPot;
-        FactoryKitchen kitchen;
-        Transform counter, ladleLiquid, stream;
+        [SerializeField] FactoryKitchen kitchen;
+        [SerializeField] Transform counter, ladleLiquid, stream;
         AudioClip splash, plateTap;
         Vector3 actionStart, dippedAt, pourStart;
         Place pouring;
@@ -46,7 +48,15 @@ namespace Cardboard
         float ladleAge, ladleYaw;
         bool flowStarted;
 
-        internal void SetUp(FactoryKitchen kitchen)
+        internal void Initialize()
+        {
+            splash = ServingSound("Soup pour", .34f, 120f, true);
+            plateTap = ServingSound("Bowl touches tray", .11f, 530f, false);
+            foreach (var place in places) place.trayHome = new Pose(place.tray.localPosition, place.tray.localRotation);
+        }
+
+#if UNITY_EDITOR
+        internal void BakeSceneObjects(FactoryKitchen kitchen, FactoryKitchenUtensil ladle)
         {
             this.kitchen = kitchen;
             Material soup = kitchen.broth.GetComponent<Renderer>().sharedMaterial;
@@ -90,6 +100,9 @@ namespace Cardboard
                 shape.center = Vector3.up * .029f;
                 var body = bowl.gameObject.AddComponent<Rigidbody>();
                 body.mass = .25f;
+                body.isKinematic = true;
+                body.useGravity = false;
+                place.liquid.gameObject.SetActive(false);
                 place.bowl = bowl.gameObject.AddComponent<FactoryPhysicsProp>();
                 place.bowl.itemName = "soup bowl";
                 AddControl(bowl, KitchenAction.Bowl, i);
@@ -112,17 +125,13 @@ namespace Cardboard
                 AddControl(place.tray, KitchenAction.Tray, i);
             }
             stream = Shape("Poured soup", counter, PrimitiveType.Cylinder, Vector3.zero, Vector3.one, soup);
-            splash = ServingSound("Soup pour", .34f, 120f, true);
-            plateTap = ServingSound("Bowl touches tray", .11f, 530f, false);
-            ResetService();
-        }
-
-        internal void SetUpLadle(FactoryKitchenUtensil ladle)
-        {
+            stream.gameObject.SetActive(false);
             ladleLiquid = Shape("Ladle contents", ladle.transform, PrimitiveType.Cylinder, new Vector3(0, .01f, .14f),
                 new Vector3(.145f, .008f, .145f), kitchen.broth.GetComponent<Renderer>().sharedMaterial);
             ladleLiquid.gameObject.SetActive(false);
         }
+
+#endif
 
         internal void ResetService()
         {
@@ -148,7 +157,7 @@ namespace Cardboard
                 place.full = place.onTray = place.trayLoaded = false;
                 place.liquid.gameObject.SetActive(false);
                 place.tray.SetParent(counter, false);
-                place.tray.SetLocalPositionAndRotation(new Vector3(.12f + .365f * (i % 5), 1.052f, i < 5 ? -.25f : .24f), Quaternion.identity);
+                place.tray.SetLocalPositionAndRotation(place.trayHome.position, place.trayHome.rotation);
                 place.tray.gameObject.SetActive(true);
                 place.trayTarget.enabled = true;
                 place.bowl.gameObject.SetActive(true);

@@ -5,16 +5,24 @@ namespace Cardboard
     internal sealed class FactoryTackMine : MonoBehaviour
     {
         static Mesh pointMesh;
-        Transform spike;
-        Collider baseCollider;
-        FactoryInteractable pickup;
-        FactoryTackYard yard;
+        [SerializeField] Transform spike;
+        [SerializeField] Collider baseCollider;
+        [SerializeField] FactoryInteractable pickup;
+        [SerializeField] FactoryTackYard yard;
         Vector3 home;
         Quaternion homeRotation;
-        bool homeArmed, spent;
+        [SerializeField] bool homeArmed;
+        bool spent;
 
-        internal Rigidbody Body { get; private set; }
+        [field: SerializeField] internal Rigidbody Body { get; private set; }
         internal bool Armed { get; private set; }
+
+        void Awake()
+        {
+            home = transform.position;
+            homeRotation = transform.rotation;
+            SetArmed(homeArmed);
+        }
 
         internal static FactoryTackMine Create(FactoryTackYard yard, Transform parent, Vector3 position,
             Material paper, Material edge, bool armed)
@@ -22,8 +30,6 @@ namespace Cardboard
             var root = CardboardArt.Group(armed ? "Outdoor armed tack" : "Folded thumbtack", parent, position);
             var item = root.gameObject.AddComponent<FactoryTackMine>();
             item.yard = yard;
-            item.home = root.position;
-            item.homeRotation = root.rotation;
             item.homeArmed = armed;
 
             var cap = Part("Layered cardboard tack cap", PrimitiveType.Cylinder, root, Vector3.zero,
@@ -39,7 +45,10 @@ namespace Cardboard
             var point = CardboardArt.Group("Tapered cardboard point", item.spike, Vector3.zero);
             point.localRotation = Quaternion.Euler(-90f, 0, 0);
             if (!pointMesh)
+            {
                 pointMesh = FactoryKitchenSlice.CreateMesh(new[] { new Vector2(-.028f, 0f), new Vector2(.028f, 0f), new Vector2(0f, .18f) }, .035f);
+                pointMesh.name = "Cardboard tack point";
+            }
             point.gameObject.AddComponent<MeshFilter>().sharedMesh = pointMesh;
             var pointRenderer = point.gameObject.AddComponent<MeshRenderer>();
             pointRenderer.sharedMaterials = new[] { edge, paper };

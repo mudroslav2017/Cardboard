@@ -10,7 +10,7 @@ namespace Cardboard
         public Transform palm, sleeve;
         public Transform Grip { get; private set; }
         bool left;
-        float gripSize = 1;
+        [SerializeField] float gripSize = 1;
         public static FactoryOperatorHand Create(Transform station) => Create(station, Cream, Teal, false);
         internal static FactoryOperatorHand Create(Transform station, Material paper, Material cloth, bool left, float size = 1)
         {

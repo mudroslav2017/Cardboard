@@ -10,17 +10,26 @@ namespace Cardboard
         [SerializeField] Material cardboard, edge;
 
         static readonly Vector3 CarryOffset = new Vector3(.26f, -.34f, .86f);
-        readonly FactoryTackMine[] mines = new FactoryTackMine[4];
-        Transform yard;
+        [SerializeField] FactoryTackMine[] mines = new FactoryTackMine[4];
+        [SerializeField] Transform yard;
         Vector3 wallPosition, wallScale;
         int pickupFrame;
+        FactoryPickupMotion pickupMotion;
 
         internal FactoryTackMine Held { get; private set; }
         internal bool IsPlayable => game && !game.MultiplayerPrototype && !game.MenuActive && !game.Ended &&
             !game.CaptureActive && !game.FilmActive;
 
-        void Build()
+        void Awake()
         {
+            wallPosition = wall.localPosition - Vector3.up * 1.14f;
+            wallScale = wall.localScale + Vector3.up * 2.28f;
+        }
+
+#if UNITY_EDITOR
+        public void BakeSceneObjects()
+        {
+            if (yard) return;
             wallPosition = wall.localPosition;
             wallScale = wall.localScale;
             yard = CardboardArt.Group("Open-air yard behind the crane workshop", transform, Vector3.zero);
@@ -55,6 +64,8 @@ namespace Cardboard
             CardboardSurface.Configure(renderer);
         }
 
+#endif
+
         void ShowYard(bool open)
         {
             yard.gameObject.SetActive(open);
@@ -74,8 +85,8 @@ namespace Cardboard
                 }
                 return;
             }
-            if (!yard) Build();
-            else ShowYard(true);
+            if (!yard) return;
+            ShowYard(true);
             Held = null;
             foreach (var mine in mines) mine.ResetMine();
         }
@@ -85,9 +96,9 @@ namespace Cardboard
             if (!IsPlayable || !mine || game.HandsBusy || game.HasPart || !game.ActionLens) return false;
             Held = mine;
             pickupFrame = Time.frameCount;
+            pickupMotion.Begin(Held.transform);
             Held.Grip();
             if (CardboardMarker.Instance) CardboardMarker.Instance.SetDrawingMode(false);
-            PoseHeld();
             return true;
         }
 
@@ -130,18 +141,19 @@ namespace Cardboard
 
         void LateUpdate()
         {
-            if (IsPlayable && Held && !game.CameraOverride) PoseHeld();
+            if (IsPlayable && Held && !game.CameraOverride) PoseHeld(Time.deltaTime);
         }
 
-        void PoseHeld()
+        void PoseHeld(float dt)
         {
             var lens = game.ActionLens;
             if (!lens) return;
             Vector3 position = lens.TransformPoint(CarryOffset);
             Quaternion rotation = lens.rotation * Quaternion.Euler(20f, -20f, -9f);
-            Held.transform.SetPositionAndRotation(position, rotation);
-            Held.Body.position = position;
-            Held.Body.rotation = rotation;
+            var pose = pickupMotion.Advance(position, rotation, dt);
+            Held.transform.SetPositionAndRotation(pose.position, pose.rotation);
+            Held.Body.position = pose.position;
+            Held.Body.rotation = pose.rotation;
         }
 
         internal bool CheckFootstep(CardboardRunner worker, CharacterController controller,
@@ -162,7 +174,8 @@ namespace Cardboard
             if (worker.isPlayer)
             {
                 ReleaseHeld(false);
-                if (game.objectCarry && game.objectCarry.Held) game.objectCarry.Release(false);
+                if (game.objectCarry && (game.objectCarry.Held || game.objectCarry.HeldWaterTool || game.objectCarry.HeldLauncher))
+                    game.objectCarry.Release(false);
                 if (game.HasPart) game.ReleasePart(false);
                 if (game.production) game.production.CancelPlayer();
                 if (game.lunch && game.lunch.LocalCarrying) game.lunch.CancelCarry();

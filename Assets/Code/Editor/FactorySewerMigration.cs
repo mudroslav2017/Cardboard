@@ -131,13 +131,13 @@ namespace Cardboard.Editor
             }
 
             var routes = new FactorySewerRoutes(layout);
-            var firstAccess = HatchSocket(routes.Sockets, true);
-            var secondAccess = HatchSocket(routes.Sockets, false);
+            var firstAccess = HatchSocket(routes, maintenance, true, out bool bindFirst);
+            var secondAccess = HatchSocket(routes, maintenance, false, out bool bindSecond);
             if (firstAccess.Module == secondAccess.Module && firstAccess.Index == secondAccess.Index)
                 throw new InvalidOperationException("У люков A и B должны быть разные торцы.");
             var placements = routes.PlaceRats(firstAccess, secondAccess);
-            BindAccess(maintenance, "A", firstAccess, routes.Landing(firstAccess));
-            BindAccess(maintenance, "B", secondAccess, routes.Landing(secondAccess));
+            if (bindFirst) BindAccess(maintenance, "A", firstAccess, routes.Landing(firstAccess));
+            if (bindSecond) BindAccess(maintenance, "B", secondAccess, routes.Landing(secondAccess));
             FactoryRatHuntBuilder.ReplaceTargets(hunt, placements);
 
             foreach (var socket in routes.Sockets.Where(socket => !routes.Sockets.Any(other => Matches(socket, other))))
@@ -154,11 +154,26 @@ namespace Cardboard.Editor
             EditorSceneManager.MarkSceneDirty(sewer.gameObject.scene);
         }
 
-        static Socket HatchSocket(Socket[] sockets, bool first)
+        const float HatchLandingLift = .16f;
+
+        static Socket HatchSocket(FactorySewerRoutes routes, Transform maintenance, bool first, out bool bind)
         {
+            var sockets = routes.Sockets;
             var candidates = sockets.Where(socket => socket.Index == (first ? socket.Module.hatchA : socket.Module.hatchB)).ToArray();
             string label = first ? "A" : "B";
-            if (candidates.Length != 1)
+            bind = candidates.Length == 1;
+            if (candidates.Length == 0)
+            {
+                // An existing hatch can remain at its landing when a tunnel extends beyond its old end.
+                var landing = maintenance.Find(label + " • sewer landing");
+                if (landing)
+                {
+                    Vector3 floor = landing.position - Vector3.up * HatchLandingLift;
+                    var previousSockets = sockets.Where(socket => (routes.Landing(socket) - floor).sqrMagnitude < .0025f).ToArray();
+                    if (previousSockets.Length == 1) return previousSockets[0];
+                }
+            }
+            if (!bind)
                 throw new InvalidOperationException("Назначьте один свободный торец для входа " + label + ".");
             var socket = candidates[0];
             if (sockets.Any(other => Matches(socket, other)))
@@ -173,7 +188,7 @@ namespace Cardboard.Editor
             if (!landing || !climb) throw new InvalidOperationException("В сцене отсутствует вход " + label + ".");
             Undo.RecordObjects(new UnityEngine.Object[] { landing, climb }, "Привязать вход " + label);
             float scale = UniformScale(socket.Module.transform);
-            landing.SetPositionAndRotation(landingPosition + Vector3.up * .16f, Quaternion.LookRotation(-socket.Outward));
+            landing.SetPositionAndRotation(landingPosition + Vector3.up * HatchLandingLift, Quaternion.LookRotation(-socket.Outward));
             climb.SetPositionAndRotation(socket.Position + (-socket.Outward * .24f + Vector3.up * 1.38f) * scale,
                 Quaternion.LookRotation(socket.Outward));
             climb.localScale = Vector3.one * (scale / UniformScale(maintenance));

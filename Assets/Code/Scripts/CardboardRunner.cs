@@ -25,6 +25,8 @@ namespace Cardboard
         float surfaceStepOffset;
         public static CardboardRunner Player;
         internal FactoryTackFall TackFall { get; set; }
+        FactorySoakedCardboard soaked;
+        internal float SoakedFold => soaked ? soaked.Fold : 0f;
         internal bool IsTackDown => TackFall && TackFall.Active;
         public static float PartyUntil, FollowUntil;
         public static int Steps;
@@ -39,6 +41,7 @@ namespace Cardboard
             }
             cycle=personality*1.79f;
             characterController=GetComponent<CharacterController>();
+            soaked=GetComponent<FactorySoakedCardboard>();
             restRandom=new System.Random(137+personality*7919);
             nextRest=Time.time+3+(float)restRandom.NextDouble()*8;
         }
@@ -60,8 +63,26 @@ namespace Cardboard
             bool hallPhysics = crane && !InSewer && crane.InHall(transform.position);
             if(factory && factory.intro && factory.intro.ControlsWorker(this))return;
             if(factory && factory.captureSequence && factory.captureSequence.ControlsWorkers && !isPlayer) return;
+            bool solo = factory && !factory.MultiplayerPrototype;
+            bool wet = solo && soaked && soaked.IsWet;
+            if (wet && !isPlayer)
+            {
+                velocity = Vector3.zero;
+                speed = 0f;
+                if (!factory.MenuActive && !factory.Ended && factory.craneJob && factory.craneJob.InHall(transform.position))
+                    soaked.ApplyWetGravity(dt);
+                return;
+            }
             var impact=!isPlayer?GetComponent<FactoryWorkerImpact>():null;
             if(impact && impact.TickReaction(dt)){velocity=Vector3.zero;speed=0;return;}
+            if (solo && soaked && soaked.StationWorker)
+            {
+                velocity = Vector3.zero;
+                speed = 0f;
+                if (!factory.MenuActive && !factory.Ended && factory.craneJob && factory.craneJob.InHall(transform.position))
+                    soaked.ApplyWetGravity(dt);
+                return;
+            }
             if(factory && (factory.Ended || (isPlayer && factory.PlayerBlocked)))
             { velocity=Vector3.zero;speed=0;Pose(cycle,0);return; }
             bool chasing=factory && factory.State==FactoryState.Chased;
@@ -88,8 +109,10 @@ namespace Cardboard
                     if (carrySprint) traySpeed = 6f;
                     float moveSpeed = carrySprint ? 6f : carryingTray ? traySpeed :
                         handsBusy ? 1.8f : factory && factory.Pretending ? 1.35f : sprint ? 6f : 3.2f;
+                    if (wet) moveSpeed *= Mathf.Lerp(1f, .22f, SoakedFold);
                     wish=(forward*input.y+right*input.x).normalized*moveSpeed;
-                    if (keyboard.spaceKey.wasPressedThisFrame && jumpHeight<=.001f && !handsBusy)
+                    if (keyboard.spaceKey.wasPressedThisFrame && jumpHeight<=.001f &&
+                        (!handsBusy || solo) && !wet)
                     {
                         if (!InSewer && !hallPhysics) jumpVelocity = 5.5f;
                         else if (characterController && characterController.enabled && characterController.isGrounded)

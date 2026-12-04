@@ -13,8 +13,10 @@ namespace Cardboard
         Quaternion gripRotation;
         Vector3 localCenter;
         FactoryStapler stapler;
+        internal FactoryWaterTool HeldWaterTool { get; private set; }
+        internal FactoryGearLauncher HeldLauncher { get; private set; }
         int pickupFrame;
-        public string Prompt => stapler ? string.Empty :
+        public string Prompt => HeldLauncher ? HeldLauncher.Prompt : HeldWaterTool ? HeldWaterTool.Prompt : stapler ? string.Empty :
             Held && Held.instructionSheet ? "E - FLIP · LMB - THROW · RMB - PUT DOWN" : "LMB - THROW · RMB - PUT DOWN";
         public static float ThrowSpeed(float mass,bool instruction=false)
         {return instruction?12:Mathf.Lerp(11,8,Mathf.InverseLerp(.5f,5,mass));}
@@ -28,7 +30,7 @@ namespace Cardboard
             if(CardboardMarker.Instance)CardboardMarker.Instance.SetDrawingMode(false);
             if(prop.TryGetComponent(out stapler))
             {
-                stapler.BeginGrip(game.ActionLens);
+                stapler.BeginGrip(game.ActionLens, !game.MultiplayerPrototype);
                 return true;
             }
             var body=prop.Body;
@@ -42,8 +44,45 @@ namespace Cardboard
             if(!game.kitchen || !game.kitchen.OwnsHeld(prop))game.Toast(Prompt,5);
             return true;
         }
+        internal bool TakeWaterTool(FactoryWaterTool tool)
+        {
+            if (!tool || game.MultiplayerPrototype || !game.ActionLens || game.HandsBusy ||
+                game.HasPart || game.PlayerBlocked || game.CaptureActive) return false;
+            HeldWaterTool = tool;
+            ItemReceived();
+            if (CardboardMarker.Instance) CardboardMarker.Instance.SetDrawingMode(false);
+            tool.BeginGrip(game.ActionLens, CardboardRunner.Player);
+            return true;
+        }
+
+        internal bool TakeLauncher(FactoryGearLauncher tool)
+        {
+            if (!tool || game.MultiplayerPrototype || !game.ActionLens || game.HandsBusy ||
+                game.HasPart || game.PlayerBlocked || game.CaptureActive) return false;
+            HeldLauncher = tool;
+            ItemReceived();
+            if (CardboardMarker.Instance) CardboardMarker.Instance.SetDrawingMode(false);
+            tool.BeginGrip();
+            return true;
+        }
+
+        bool LauncherInput => Time.frameCount != pickupFrame && Application.isFocused &&
+            Cursor.lockState == CursorLockMode.Locked && !game.PlayerBlocked && !CardboardMarker.DrawingMode;
+
         void Update()
         {
+            if (HeldLauncher)
+            {
+                if (game.MultiplayerPrototype || game.CaptureActive || game.Ended ||
+                    LauncherInput && Mouse.current != null && Mouse.current.rightButton.wasPressedThisFrame)
+                    ReleaseLauncher();
+                return;
+            }
+            if (HeldWaterTool)
+            {
+                TickWaterToolInput();
+                return;
+            }
             if(game.MultiplayerPrototype)return;
             if(game.FilmActive)return;if(!Held && !game.HasPart){return;}
             if(game.CaptureActive || game.Ended){if(Held)Release(false);return;}
@@ -55,6 +94,24 @@ namespace Cardboard
             bool kitchenTool=Held && Held.GetComponent<FactoryKitchenTool>();
             TickInput(!kitchenTool && mouse.leftButton.wasPressedThisFrame,mouse.rightButton.wasPressedThisFrame);
         }
+        void TickWaterToolInput()
+        {
+            if (game.MultiplayerPrototype || game.CaptureActive || game.Ended)
+            {
+                ReleaseWaterTool();
+                return;
+            }
+            var mouse = Mouse.current;
+            if (game.PlayerBlocked || CardboardMarker.DrawingMode || Time.frameCount == pickupFrame ||
+                !Application.isFocused || Cursor.lockState != CursorLockMode.Locked || mouse == null)
+            {
+                HeldWaterTool.ReadTrigger(false, false);
+                return;
+            }
+            if (mouse.rightButton.wasPressedThisFrame) ReleaseWaterTool();
+            else HeldWaterTool.ReadTrigger(mouse.leftButton.wasPressedThisFrame, mouse.leftButton.isPressed);
+        }
+
         public void TickInput(bool throwPressed,bool putDownPressed)
         {
             if(!Held && !game.HasPart)return;
@@ -72,6 +129,16 @@ namespace Cardboard
         void FixedUpdate(){TickGrip();}
         void LateUpdate()
         {
+            if (HeldLauncher && game.ActionLens && !game.PlayerBlocked && !game.CaptureActive && !game.CameraOverride)
+            {
+                bool input = LauncherInput;
+                var mouse = Mouse.current;
+                var keyboard = Keyboard.current;
+                HeldLauncher.TickHeld(game.ActionLens, Time.deltaTime, input && mouse != null && mouse.leftButton.isPressed,
+                    input && keyboard != null && keyboard.rKey.wasPressedThisFrame);
+            }
+            if (HeldWaterTool && !game.PlayerBlocked && !game.CaptureActive && !game.CameraOverride)
+                HeldWaterTool.TickGrip(Time.deltaTime);
             if(!stapler || !game.ActionLens || game.PlayerBlocked || game.CaptureActive || game.CameraOverride) return;
             stapler.AdvanceGrip(game.ActionLens, Time.deltaTime);
             TargetPosition = stapler.transform.position;
@@ -87,9 +154,14 @@ namespace Cardboard
             if(utensilHeld)
             {
                 if(!game.MultiplayerPrototype && (game.PlayerBlocked || game.CameraOverride) || game.CaptureActive)return;
-                utensil.SampleVelocity();
+                if (!utensil.PickingUp) utensil.SampleVelocity();
                 utensil.GripPose(lens,out center,out var orientation);
                 TargetRotation=orientation;
+                if (utensil.AdvancePickup(center, orientation, Time.fixedDeltaTime))
+                {
+                    TargetPosition = center;
+                    return;
+                }
             }
             else if(Held.TryGetComponent(out FactoryKitchenTool kitchenTool))
             {
@@ -117,6 +189,8 @@ namespace Cardboard
         }
         public void Release(bool thrown)
         {
+            ReleaseLauncher();
+            ReleaseWaterTool();
             if(!Held)return;
             if(game.kitchen && game.kitchen.OwnsHeld(Held))game.kitchen.CancelFlick();
             var prop=Held;Held=null;
@@ -134,9 +208,23 @@ namespace Cardboard
         }
         public void Clear()
         {
+            ReleaseLauncher();
+            ReleaseWaterTool();
             EndStaplerGrip();
             if(Held){Held.IsHeld=false;Held=null;}
         }
+        void ReleaseLauncher()
+        {
+            if (HeldLauncher) HeldLauncher.EndGrip();
+            HeldLauncher = null;
+        }
+
+        void ReleaseWaterTool()
+        {
+            if (HeldWaterTool) HeldWaterTool.EndGrip();
+            HeldWaterTool = null;
+        }
+
         void EndStaplerGrip()
         {
             if(stapler)stapler.EndGrip();

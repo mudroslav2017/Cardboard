@@ -31,6 +31,9 @@ namespace Cardboard
         readonly Texture2D[] textures=new Texture2D[2];
         readonly Color32[][] pixels=new Color32[2][];
         readonly Color32[][] basePixels=new Color32[2][];
+        readonly HashSet<int>[] gearHoles = { new HashSet<int>(), new HashSet<int>() };
+        List<int> newGearPixels;
+        List<Material> gearMaterials;
         Material[] originals;
         readonly Dictionary<int,Color>[] inkLayers={new Dictionary<int,Color>(),new Dictionary<int,Color>()};
         MeshRenderer display;
@@ -181,6 +184,7 @@ namespace Cardboard
                         if(erase)
                         {
                             int eraseIndex=y*width+x;
+                            if (gearHoles[side].Contains(eraseIndex)) continue;
                             if(!inkLayers[side].TryGetValue(eraseIndex,out var erasedInk))continue;
                             erasedInk.a*=1-coverage;
                             if(erasedInk.a<.003f){inkLayers[side].Remove(eraseIndex);erasedInk=Color.clear;}else inkLayers[side][eraseIndex]=erasedInk;
@@ -188,6 +192,7 @@ namespace Cardboard
                             continue;
                         }
                         int index=y*width+x;float alpha=coverage*.72f;
+                        if (gearHoles[side].Contains(index)) continue;
                         inkPixels[index]=Color.Lerp(inkPixels[index],color,alpha);
                         inkLayers[side].TryGetValue(index,out var old);float combined=alpha+old.a*(1-alpha);
                         var ink=(color*alpha+old*(old.a*(1-alpha)))/combined;ink.a=combined;inkLayers[side][index]=ink;
@@ -215,8 +220,9 @@ namespace Cardboard
                 {
                     var source=(Texture2D)material.mainTexture;basePixels[side]=source.GetPixels32();pixels[side]=(Color32[])basePixels[side].Clone();
                     foreach(var ink in inkLayers[side])if(ink.Key<pixels[side].Length)pixels[side][ink.Key]=Color.Lerp(pixels[side][ink.Key],ink.Value,ink.Value.a);
-                    textures[side].SetPixels32(pixels[side]);textures[side].Apply(true,false);
+                    UploadGearMask(side);
                     instances[side].CopyPropertiesFromMaterial(material);instances[side].mainTexture=textures[side];instances[side].SetTexture("_BaseMap",textures[side]);
+                    if (gearHoles[side].Count > 0) EnableGearCutout(instances[side]);
                     materials[side]=instances[side];
                 }
                 else materials[side]=material;
@@ -235,10 +241,121 @@ namespace Cardboard
                 inkLayers[side].Clear();
                 if(!textures[side] || originals==null) continue;
                 pixels[side]=transparentInk?new Color32[textures[side].width*textures[side].height]:(Color32[])basePixels[side].Clone();
-                textures[side].SetPixels32(pixels[side]);textures[side].Apply(true,false);
+                UploadGearMask(side);
             }
             if(transparentInk && display)display.enabled=false;
         }
+        internal bool PunchGear(Vector3 worldPoint)
+        {
+            if (transparentInk || !TryGetComponent(out MeshFilter filter) || !filter.sharedMesh || !filter.sharedMesh.isReadable)
+                return false;
+            if (!display) display = GetComponent<MeshRenderer>();
+            gearMaterials ??= new List<Material>(2);
+            display.GetSharedMaterials(gearMaterials);
+            Mesh mesh = filter.sharedMesh;
+            // Stamp both faces in sheet coordinates. The folded renderer shares the same UVs.
+            Vector2 point = transform.InverseTransformPoint(worldPoint);
+            Vector3 scale = transform.lossyScale;
+            var half = new Vector2(FactoryProductionPiece.LauncherRadius / Mathf.Abs(scale.x),
+                FactoryProductionPiece.LauncherHalfThickness / Mathf.Abs(scale.y));
+            var footprint = new Rect(point - half, 2f * half);
+
+            bool changed = false;
+            newGearPixels ??= new List<int>();
+            for (int side = 0; side < Mathf.Min(2, Mathf.Min(mesh.subMeshCount, gearMaterials.Count)); side++)
+            {
+                var material = gearMaterials[side];
+                if (!material || !(material.mainTexture is Texture2D source) || !source.isReadable) continue;
+                bool firstHole = gearHoles[side].Count == 0;
+                newGearPixels.Clear();
+                FactoryGearPerforation.Cut(mesh, side, footprint, material.mainTextureScale, material.mainTextureOffset,
+                    source.width, source.height, gearHoles[side], newGearPixels);
+                if (newGearPixels.Count == 0) continue;
+
+                EnsureTexture(side);
+                if (firstHole)
+                {
+                    EnsureGearAlphaTexture(side);
+                    // The folded copy also needs to see the new alpha-clipping material.
+                    var previous = instances[side];
+                    var cutout = new Material(previous);
+                    EnableGearCutout(cutout);
+                    var current = display.sharedMaterials;
+                    current[side] = instances[side] = cutout;
+                    display.sharedMaterials = current;
+                    Destroy(previous);
+                }
+                var texture = textures[side];
+                var atlas = texture.GetPixelData<Color32>(0);
+                foreach (int index in newGearPixels)
+                {
+                    var color = pixels[side][index];
+                    color.a = 0;
+                    atlas[index] = pixels[side][index] = color;
+                }
+                texture.Apply(true, false);
+                changed = true;
+            }
+            return changed;
+        }
+
+        void EnsureGearAlphaTexture(int side)
+        {
+            var original = textures[side];
+            if (original.format == TextureFormat.RGBA32) return;
+            var alpha = new Texture2D(original.width, original.height, TextureFormat.RGBA32, original.mipmapCount > 1)
+            {
+                name = original.name,
+                filterMode = original.filterMode,
+                wrapMode = original.wrapMode,
+                anisoLevel = original.anisoLevel
+            };
+            textures[side] = alpha;
+            alpha.SetPixels32(pixels[side]);
+            instances[side].mainTexture = alpha;
+            Destroy(original);
+        }
+
+        static void EnableGearCutout(Material material)
+        {
+            material.SetFloat("_AlphaClip", 1f);
+            material.SetFloat("_Cutoff", .5f);
+            material.EnableKeyword("_ALPHATEST_ON");
+            material.SetOverrideTag("RenderType", "TransparentCutout");
+            material.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
+        }
+
+        void UploadGearMask(int side)
+        {
+            foreach (int index in gearHoles[side])
+            {
+                var color = pixels[side][index];
+                color.a = 0;
+                pixels[side][index] = color;
+            }
+            textures[side].SetPixels32(pixels[side]);
+            textures[side].Apply(true, false);
+        }
+
+        internal void RepairGearHoles()
+        {
+            for (int side = 0; side < gearHoles.Length; side++)
+            {
+                if (gearHoles[side].Count == 0) continue;
+                foreach (int index in gearHoles[side])
+                {
+                    var color = basePixels[side][index];
+                    pixels[side][index] = inkLayers[side].TryGetValue(index, out var ink)
+                        ? Color.Lerp(color, new Color(ink.r, ink.g, ink.b, 1f), ink.a) : color;
+                }
+                gearHoles[side].Clear();
+                UploadGearMask(side);
+                var target = instances[side];
+                target.CopyPropertiesFromMaterial(originals[side]);
+                target.mainTexture = textures[side];
+            }
+        }
+
         void OnDestroy()
         {
             if(display && originals!=null) display.sharedMaterials=originals;

@@ -8,26 +8,32 @@ namespace Cardboard
     {
         public enum Kind { Knife, Spatula, Ladle }
 
-        public Kind Tool { get; private set; }
-        public FactoryPhysicsProp Prop { get; private set; }
+        [field: SerializeField] public Kind Tool { get; private set; }
+        [field: SerializeField] public FactoryPhysicsProp Prop { get; private set; }
         public bool Dipping { get; private set; }
         public float Tilt { get; private set; }
         public Vector3 Tip => Prop.Body.position + Prop.Body.rotation * tip;
         public Vector3 Opening => Prop.Body.rotation * Vector3.up;
-        FactoryKitchen kitchen;
-        FactoryOperatorHand rightHand;
-        Transform rightGrip;
-        Collider blade;
-        Mesh spatulaWedge;
+        [SerializeField] FactoryKitchen kitchen;
+        [SerializeField] FactoryOperatorHand rightHand;
+        [SerializeField] Transform rightGrip;
+        [SerializeField] Collider blade;
+        Collider[] ladlePotShapes;
         FactoryKitchenFood spatulaContact;
         ConfigurableJoint spatulaSupport;
         Quaternion spatulaPickupRotation;
         float spatulaPickupHeight;
         bool wasDipping;
         Pose home;
-        Vector3 tip, previousVelocity, previousAngularVelocity;
+        FactoryPickupMotion pickupMotion;
+        internal bool PickingUp => pickupMotion.Active;
+        [SerializeField] Vector3 tip;
+        Vector3 previousVelocity, previousAngularVelocity;
         float angle, lastStrike, strikeTravel, lastTap;
 
+        void Awake() => home = new Pose(transform.position, transform.rotation);
+
+#if UNITY_EDITOR
         internal static FactoryKitchenUtensil Create(FactoryKitchen kitchen, Kind kind, Transform model,
             Vector3 center, Vector3 size, Vector3 tip, Material paper, Material sleeve)
         {
@@ -37,8 +43,8 @@ namespace Cardboard
             if (kind == Kind.Spatula)
             {
                 var shape = model.gameObject.AddComponent<MeshCollider>();
-                utensil.spatulaWedge = MakeSpatulaWedge(center, size);
-                shape.sharedMesh = utensil.spatulaWedge;
+                shape.sharedMesh = MakeSpatulaWedge(center, size);
+                shape.sharedMesh.name = "Kitchen spatula collision";
                 shape.convex = true;
                 utensil.blade = shape;
             }
@@ -54,9 +60,7 @@ namespace Cardboard
             utensil.Tool = kind;
             utensil.Prop = model.gameObject.AddComponent<FactoryPhysicsProp>();
             utensil.Prop.itemName = kind.ToString().ToLowerInvariant();
-            body.maxAngularVelocity = 24f;
             utensil.tip = tip;
-            utensil.home = new Pose(model.position, model.rotation);
             var control = model.gameObject.AddComponent<FactoryKitchenControl>();
             control.kitchen = kitchen;
             control.action = kind == Kind.Knife ? KitchenAction.Knife : kind == Kind.Spatula ? KitchenAction.Spatula : KitchenAction.Serve;
@@ -67,9 +71,13 @@ namespace Cardboard
                 utensil.rightGrip.localRotation = Quaternion.Euler(13, 0, -33);
                 utensil.rightHand = FactoryOperatorHand.Create(kitchen.transform, paper, sleeve, false, .62f);
             }
-            utensil.Rest();
+            body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+            body.isKinematic = true;
+            body.useGravity = false;
             return utensil;
         }
+
+#endif
 
         internal bool Take(CardboardFactoryGame game)
         {
@@ -77,20 +85,53 @@ namespace Cardboard
             var body = Prop.Body;
             body.isKinematic = false;
             body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
-            GripPose(game.ActionLens, out var position, out var rotation);
-            body.position = position;
-            body.rotation = rotation;
-            transform.SetPositionAndRotation(position, rotation);
-            if (rightHand) rightHand.Attach(rightGrip);
+            if (game.MultiplayerPrototype)
+            {
+                GripPose(game.ActionLens, out var position, out var rotation);
+                body.position = position;
+                body.rotation = rotation;
+                transform.SetPositionAndRotation(position, rotation);
+                if (rightHand) rightHand.Attach(rightGrip);
+            }
+            else
+            {
+                pickupMotion.Begin(transform);
+                body.linearVelocity = body.angularVelocity = Vector3.zero;
+                body.detectCollisions = false;
+            }
+            return true;
+        }
+
+        internal bool AdvancePickup(Vector3 position, Quaternion rotation, float dt)
+        {
+            if (!pickupMotion.Active) return false;
+            var pose = pickupMotion.Advance(position, rotation, dt);
+            var body = Prop.Body;
+            body.position = pose.position;
+            body.rotation = pose.rotation;
+            transform.SetPositionAndRotation(pose.position, pose.rotation);
+            if (!pickupMotion.Active)
+            {
+                body.detectCollisions = true;
+                if (Tool == Kind.Ladle)
+                {
+                    ladlePotShapes = kitchen.pot.GetComponentsInChildren<Collider>();
+                    foreach (var shape in ladlePotShapes) Physics.IgnoreCollision(blade, shape);
+                }
+                if (rightHand) rightHand.Attach(rightGrip);
+            }
             return true;
         }
 
         internal void Rest()
         {
+            pickupMotion = default;
             ReleaseSpatula(false);
             wasDipping = false;
             if (rightHand) rightHand.Release();
             var body = Prop.Body;
+            body.maxAngularVelocity = 24f;
+            body.detectCollisions = true;
             if (!body.isKinematic) body.linearVelocity = body.angularVelocity = Vector3.zero;
             body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
             body.isKinematic = true;
@@ -98,6 +139,12 @@ namespace Cardboard
             body.position = home.position;
             body.rotation = home.rotation;
             transform.SetPositionAndRotation(home.position, home.rotation);
+            if (ladlePotShapes != null)
+            {
+                foreach (var shape in ladlePotShapes)
+                    if (shape) Physics.IgnoreCollision(blade, shape, false);
+                ladlePotShapes = null;
+            }
             angle = Tilt = strikeTravel = 0;
             Dipping = false;
             lastStrike = lastTap = float.NegativeInfinity;
@@ -223,7 +270,11 @@ namespace Cardboard
                 float forwardPush = Mathf.Max(0, Vector3.Dot(velocity, forward) - .15f);
                 float upward = Mathf.Max(0, .58f - velocity.y);
                 food.AddForce(Vector3.up * upward - forward * forwardPush, ForceMode.VelocityChange);
-                if (!spatulaContact) spatulaContact = piece;
+                if (!spatulaContact)
+                {
+                    spatulaContact = piece;
+                    spatulaPickupRotation = food.rotation;
+                }
                 return;
             }
         }
@@ -240,7 +291,6 @@ namespace Cardboard
 
             // The bevel has made contact. The joint models the support of the blade while it lifts,
             // keeping the piece dynamic and letting a hit against another object knock it free.
-            spatulaPickupRotation = food.rotation;
             spatulaPickupHeight = food.position.y - kitchen.pan.Prop.Body.position.y;
             spatulaSupport = piece.gameObject.AddComponent<ConfigurableJoint>();
             spatulaSupport.connectedBody = body;
@@ -296,11 +346,6 @@ namespace Cardboard
             };
             mesh.RecalculateBounds();
             return mesh;
-        }
-
-        void OnDestroy()
-        {
-            if (spatulaWedge) Destroy(spatulaWedge);
         }
     }
 }

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Cardboard
@@ -16,6 +17,7 @@ namespace Cardboard
         public float voiceFadeIn=.2f,voiceFadeOut=.4f;
         public bool Reacting => pinUntil > 0f || Time.time<lookUntil;
         public Vector3 PushVelocity {get;private set;}
+        const float StaplePushSpeed = 6f;
         const float PinSeconds = 5f;
         const float WallReach = .5f;
         const float PinLift = .24f;
@@ -26,8 +28,11 @@ namespace Cardboard
         float pinUntil, pinGroundY;
         Vector3 pinPosition, pinNormal;
         Vector3 localHit;
+        bool stapleRecoil;
+        readonly List<GameObject> staples = new List<GameObject>();
+        FactorySoakedCardboard soaked;
         internal Transform StapleMount => worker && worker.puppet ? worker.puppet : transform;
-        void Awake(){worker=GetComponent<CardboardRunner>();controller=GetComponent<CharacterController>();ResetReaction();}
+        void Awake(){worker=GetComponent<CardboardRunner>();controller=GetComponent<CharacterController>();soaked=GetComponent<FactorySoakedCardboard>();ResetReaction();}
         public void Notice(float duration=2.7f,FactoryWorkerEmotion emotion=FactoryWorkerEmotion.Machine)
         {
             if(!worker)worker=GetComponent<CardboardRunner>();
@@ -46,25 +51,24 @@ namespace Cardboard
             }
         }
         public void ReceiveImpact(Vector3 direction,float strength) =>
-            ReactToImpact(direction, Mathf.Clamp(strength, .4f, 3f));
+            ApplyImpact(direction, Mathf.Clamp(strength, .4f, 3f));
 
-        internal void ReceiveGaussImpact(Vector3 direction) => ReactToImpact(direction, 9f);
+        internal void ReceiveGearImpact(Vector3 direction) => ApplyImpact(direction, 5.2f);
+        internal void ReceiveGaussImpact(Vector3 direction) => ApplyImpact(direction, 9f, swayLimit: 4f);
 
-        void ReactToImpact(Vector3 direction, float speed)
+        void ApplyImpact(Vector3 direction, float pushSpeed, bool staple = false, float swayLimit = float.PositiveInfinity)
         {
-            Notice(2.7f, FactoryWorkerEmotion.Thrown);
-            if (!worker || worker.isPlayer) return;
-            direction.y = 0f;
-            PushVelocity = direction.normalized * speed;
-            localHit = transform.InverseTransformDirection(Vector3.ClampMagnitude(PushVelocity, 4f));
-            struckAt = Time.time;
-            worker.PauseFor(.1f);
+            Notice(2.7f,FactoryWorkerEmotion.Thrown);if(!worker || worker.isPlayer)return;
+            stapleRecoil = staple;
+            direction.y=0;PushVelocity=direction.normalized*pushSpeed;
+            localHit=transform.InverseTransformDirection(Vector3.ClampMagnitude(PushVelocity, swayLimit));
+            struckAt=Time.time;worker.PauseFor(.1f);
         }
         internal float ReceiveStapleImpact(Vector3 direction)
         {
             if (!worker || worker.isPlayer) return 0f;
             if (pinUntil > 0f) return Mathf.Max(0f, pinUntil - Time.time);
-            ReceiveImpact(direction, 3f);
+            ApplyImpact(direction, StaplePushSpeed, true);
             if (!controller || !controller.enabled || !FindPinWall(direction, out float wallDistance)) return 0f;
 
             pinGroundY = transform.position.y;
@@ -73,6 +77,44 @@ namespace Cardboard
             pinUntil = Time.time + PinSeconds;
             lookUntil = pinUntil;
             return PinSeconds;
+        }
+
+        internal bool TrackStaple(GameObject staple)
+        {
+            if (!worker || worker.isPlayer) return false;
+            staples.Add(staple);
+            return true;
+        }
+
+        internal Vector3 StapleContact(Vector3 point, Vector3 incoming)
+        {
+            var surface = StapleMount.GetComponentInChildren<CardboardDrawingSurface>(true);
+            if (!surface) return point;
+            if (surface.TryGetComponent(out MeshCollider shape) &&
+                shape.Raycast(new Ray(point - incoming * .55f, incoming), out var contact, 1.12f))
+                return contact.point;
+
+            var sheet = surface.transform;
+            Vector3 local = sheet.InverseTransformPoint(point);
+            if (surface.TryGetComponent(out MeshFilter filter) && filter.sharedMesh)
+            {
+                var bounds = filter.sharedMesh.bounds;
+                local.z = Vector3.Dot(incoming, sheet.forward) < 0f ? bounds.max.z : bounds.min.z;
+            }
+            return sheet.TransformPoint(local);
+        }
+
+        internal void PlaceStaple(Transform staple, Vector3 position, Quaternion rotation)
+        {
+            if (soaked && soaked.IsWet) soaked.PoseAttachment(staple, position, rotation);
+            else staple.SetLocalPositionAndRotation(position, rotation);
+        }
+
+        internal void ClearStaples()
+        {
+            foreach (var staple in staples)
+                if (staple) Destroy(staple);
+            staples.Clear();
         }
 
         bool FindPinWall(Vector3 direction, out float distance)
@@ -150,7 +192,10 @@ namespace Cardboard
         void PoseRecoil(Vector3 offset)
         {
             if (!worker.puppet) return;
-            float recoil = Mathf.Exp(-(Time.time - struckAt) * 7f);
+            float elapsed = Time.time - struckAt;
+            float recoil = stapleRecoil
+                ? Mathf.SmoothStep(0f, 1f, elapsed / .13f) * Mathf.Exp(-elapsed * 5.2f) * Mathf.Cos(elapsed * 11f)
+                : Mathf.Exp(-elapsed * 7f);
             worker.puppet.localPosition = new Vector3(0f, -.16f, 0f) + offset;
             worker.puppet.localRotation = Quaternion.Euler(localHit.z * 9f * recoil, 0f, -localHit.x * 13f * recoil);
         }

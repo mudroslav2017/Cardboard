@@ -2,10 +2,13 @@ using UnityEngine;
 
 namespace Cardboard
 {
+    [System.Serializable]
     internal sealed class FactoryStaplerModel
     {
         const float OpenLeverAngle = 31f;
         const float ClosedLeverAngle = -5f;
+        [SerializeField] float openLeverAngle = OpenLeverAngle;
+        [SerializeField] float closedLeverAngle = ClosedLeverAngle;
 
         // Cutting profiles in the side elevation, with +Z toward the nose.
         static readonly Vector2[] ShoeProfile =
@@ -42,8 +45,8 @@ namespace Cardboard
         static Mesh cube, cylinder, shoe, nose, lever;
         static readonly Mesh[] handleRim = new Mesh[HandleOutside.Length];
 
-        internal Transform Lever { get; }
-        internal Transform Muzzle { get; }
+        [field: SerializeField] internal Transform Lever { get; private set; }
+        [field: SerializeField] internal Transform Muzzle { get; private set; }
 
         internal FactoryStaplerModel(Transform parent, Material body, Material edge, Material grip)
         {
@@ -83,7 +86,7 @@ namespace Cardboard
 
         internal void SetSqueeze(float fraction)
         {
-            float angle = Mathf.Lerp(OpenLeverAngle, ClosedLeverAngle, Mathf.Clamp01(fraction));
+            float angle = Mathf.Lerp(openLeverAngle, closedLeverAngle, Mathf.Clamp01(fraction));
             Lever.localRotation = Quaternion.Euler(angle, 0f, 0f);
         }
 
@@ -117,7 +120,7 @@ namespace Cardboard
             var template = GameObject.CreatePrimitive(type);
             template.SetActive(false);
             Mesh mesh = template.GetComponent<MeshFilter>().sharedMesh;
-            Object.Destroy(template);
+            Object.DestroyImmediate(template);
             return mesh;
         }
 

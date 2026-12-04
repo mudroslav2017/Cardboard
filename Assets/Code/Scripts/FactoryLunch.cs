@@ -144,7 +144,7 @@ namespace Cardboard
         {
             Attended=true;previousLeft=previousRight=false;State=LunchState.Carrying;Tilt=0;AngularSpeed=0;PitchTilt=0;CarryTime=0;
             tray.SetParent(transform,true);
-            HoldingPose(eyes, look, out var position,out var rotation);physicsTray.Begin(position,rotation);RefreshWorld();
+            HoldingPose(eyes, look, out var position,out var rotation);physicsTray.Begin(position,rotation, smoothPickup: !game.MultiplayerPrototype);RefreshWorld();
         }
         void Update()
         {

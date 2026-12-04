@@ -27,15 +27,15 @@ namespace Cardboard
         public bool Preparing { get; private set; }
         public Vector3 PrepCameraPosition => board.transform.TransformPoint(new Vector3(0, .79f, -.70f));
         public Quaternion PrepCameraRotation => Quaternion.LookRotation(PeelOrigin - PrepCameraPosition, board.transform.up);
-        public FactoryKitchenService Service { get; private set; }
+        [field: SerializeField] public FactoryKitchenService Service { get; private set; }
         public const float BladeHalfLength = .32f;
 
         readonly List<FactoryKitchenFood> pieces = new List<FactoryKitchenFood>();
         FactoryKitchenFood peelingPotato;
-        FactoryKitchenUtensil kitchenKnife, spatula, ladle;
-        FactoryKitchenTool stockpot;
-        Transform soupBurnerSeat;
-        Renderer soupCoals;
+        [SerializeField] FactoryKitchenUtensil kitchenKnife, spatula, ladle;
+        [SerializeField] FactoryKitchenTool stockpot;
+        [SerializeField] Transform soupBurnerSeat;
+        [SerializeField] Renderer soupCoals;
         Vector2 pointer;
         bool peelerPressed;
         int prepStartedFrame;
@@ -99,11 +99,17 @@ namespace Cardboard
             sizzle.clip = MakePaperSound("Cardboard frying", 1.2f, true);
             cuttableRat = SizeForKitchen(ratModel);
             cuttablePotato = SizeForKitchen(potatoModel);
+            Service.Initialize();
+        }
+
+#if UNITY_EDITOR
+        public void BakeSceneObjects()
+        {
+            if (Service) return;
             SetUpStockpot();
             SetUpUtensils();
             Service = gameObject.AddComponent<FactoryKitchenService>();
-            Service.SetUp(this);
-            Service.SetUpLadle(ladle);
+            Service.BakeSceneObjects(this, ladle);
         }
 
         void SetUpStockpot()
@@ -112,11 +118,12 @@ namespace Cardboard
             rest.rotation = pot.rotation;
             var body = pot.gameObject.AddComponent<Rigidbody>();
             body.mass = 2.5f;
+            body.isKinematic = true;
+            body.useGravity = false;
             pot.gameObject.AddComponent<FactoryPhysicsProp>().itemName = "stockpot";
             stockpot = pot.gameObject.AddComponent<FactoryKitchenTool>();
             stockpot.Stockpot = true;
             stockpot.home = rest;
-            stockpot.Dock();
 
             Material stove = sizzle.GetComponent<Renderer>().sharedMaterial;
             var stovePosition = rest.localPosition + new Vector3(-.92f, .038f, 0);
@@ -149,6 +156,8 @@ namespace Cardboard
             model.AddComponent<FactoryInteractable>().action = FactoryAction.Kitchen;
             return model.transform;
         }
+
+#endif
 
         static Mesh SizeForKitchen(Mesh source)
         {
@@ -188,6 +197,7 @@ namespace Cardboard
             ShowHint("BASKET IN. TAKE A RAT AT THE PREP BENCH.");
         }
 
+#if UNITY_EDITOR
         void SetUpUtensils()
         {
             var handles = GetComponentsInChildren<FactoryKitchenControl>(true);
@@ -224,9 +234,11 @@ namespace Cardboard
             return root;
         }
 
+#endif
+
         internal bool ReadUtensilInput(Mouse mouse, Vector2 delta, float sensitivity)
         {
-            if (!ToolsActive || !HeldUtensil) return false;
+            if (!ToolsActive || !HeldUtensil || HeldUtensil.PickingUp) return false;
             if (HeldUtensil != ladle) return HeldUtensil.ReadInput(mouse, delta, sensitivity);
             if (mouse.leftButton.wasPressedThisFrame) UseLadle(game.ActionLens);
             return false;
