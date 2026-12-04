@@ -26,7 +26,7 @@ namespace Cardboard.Editor
             var sewer = FactorySewer(scene);
             if (!sewer) throw new InvalidOperationException("Откройте сцену FactoryShift с бета-канализацией.");
             if (FindLayout(sewer)) throw new InvalidOperationException("В FactoryShift уже есть сеть модулей.");
-            foreach (var definition in Catalog) Model(definition);
+            foreach (var definition in Catalog.Where(definition => definition.Location == null)) ModelParts(definition);
 
             Undo.IncrementCurrentGroup();
             int undo = Undo.GetCurrentGroup();
@@ -91,7 +91,7 @@ namespace Cardboard.Editor
                 var target = PortsOf(existing).Single(port => port.Index == socket);
                 if (target.Port.Profile != definition.Ports[entry].Profile)
                     throw new InvalidOperationException("Incompatible modules in the initial sewer layout.");
-                var module = Create(layout, definition, Attach(target, definition.Ports[entry]), true);
+                var module = Create(layout, definition, Attach(target, definition.Ports[entry], layout), true);
                 if (definition.SupportsDen) MarkDen(module);
                 return module;
             }
@@ -148,6 +148,7 @@ namespace Cardboard.Editor
                 var definition = Get(module.moduleId);
                 if (definition == null || definition.Ports.Length == 0 || module.transform.Find("Service lamp")) continue;
                 float height = definition.Ports[0].Profile == Small ? 1.76f : 2.47f;
+                if (definition.Location != null) height += definition.Hub.y;
                 AddLamp(module, new Vector3(definition.Hub.x, height, definition.Hub.z), true);
             }
             EditorSceneManager.MarkSceneDirty(sewer.gameObject.scene);
@@ -171,9 +172,11 @@ namespace Cardboard.Editor
             var climb = maintenance.Find(label + " • climb to workshop");
             if (!landing || !climb) throw new InvalidOperationException("В сцене отсутствует вход " + label + ".");
             Undo.RecordObjects(new UnityEngine.Object[] { landing, climb }, "Привязать вход " + label);
+            float scale = UniformScale(socket.Module.transform);
             landing.SetPositionAndRotation(landingPosition + Vector3.up * .16f, Quaternion.LookRotation(-socket.Outward));
-            climb.SetPositionAndRotation(socket.Position - socket.Outward * .24f + Vector3.up * 1.38f,
+            climb.SetPositionAndRotation(socket.Position + (-socket.Outward * .24f + Vector3.up * 1.38f) * scale,
                 Quaternion.LookRotation(socket.Outward));
+            climb.localScale = Vector3.one * (scale / UniformScale(maintenance));
         }
 
         internal static string EndWallName(int index) => "End wall " + index;
@@ -185,7 +188,8 @@ namespace Cardboard.Editor
             wall.name = EndWallName(socket.Index);
             wall.layer = EnvironmentLayer;
             wall.transform.SetParent(socket.Module.transform, false);
-            wall.transform.SetPositionAndRotation(socket.Position + socket.Outward * .07f + Vector3.up * (small ? .90f : 1.33f),
+            var offset = (socket.Outward * .07f + Vector3.up * (small ? .90f : 1.33f)) * UniformScale(socket.Module.transform);
+            wall.transform.SetPositionAndRotation(socket.Position + offset,
                 Quaternion.LookRotation(socket.Outward));
             wall.transform.localScale = new Vector3(small ? 2.24f : 3.10f, small ? 2.10f : 2.92f, .20f);
             var renderer = wall.GetComponent<MeshRenderer>();

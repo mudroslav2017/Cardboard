@@ -45,11 +45,20 @@ namespace Cardboard
                 }
             }
         }
-        public void ReceiveImpact(Vector3 direction,float strength)
+        public void ReceiveImpact(Vector3 direction,float strength) =>
+            ReactToImpact(direction, Mathf.Clamp(strength, .4f, 3f));
+
+        internal void ReceiveGaussImpact(Vector3 direction) => ReactToImpact(direction, 9f);
+
+        void ReactToImpact(Vector3 direction, float speed)
         {
-            Notice(2.7f,FactoryWorkerEmotion.Thrown);if(!worker || worker.isPlayer)return;
-            direction.y=0;PushVelocity=direction.normalized*Mathf.Clamp(strength,.4f,3);
-            localHit=transform.InverseTransformDirection(PushVelocity);struckAt=Time.time;worker.PauseFor(.1f);
+            Notice(2.7f, FactoryWorkerEmotion.Thrown);
+            if (!worker || worker.isPlayer) return;
+            direction.y = 0f;
+            PushVelocity = direction.normalized * speed;
+            localHit = transform.InverseTransformDirection(Vector3.ClampMagnitude(PushVelocity, 4f));
+            struckAt = Time.time;
+            worker.PauseFor(.1f);
         }
         internal float ReceiveStapleImpact(Vector3 direction)
         {

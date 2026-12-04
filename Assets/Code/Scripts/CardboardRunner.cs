@@ -12,6 +12,7 @@ namespace Cardboard
         public float JumpHeight => jumpHeight;
         public Vector3 Velocity => velocity;
         public bool InSewer => sewerReturn;
+        internal bool SewerAirborne => InSewer && characterController && characterController.enabled && !characterController.isGrounded;
         public bool IsResting => !isPlayer && (Time.time<restUntil || Time.time<paintHoldUntil);
         float cycle, jumpHeight, jumpVelocity;
         float restUntil, nextRest, paintHoldUntil;
@@ -88,11 +89,11 @@ namespace Cardboard
                     float moveSpeed = carrySprint ? 6f : carryingTray ? traySpeed :
                         handsBusy ? 1.8f : factory && factory.Pretending ? 1.35f : sprint ? 6f : 3.2f;
                     wish=(forward*input.y+right*input.x).normalized*moveSpeed;
-                    if (keyboard.spaceKey.wasPressedThisFrame && !InSewer && jumpHeight<=.001f &&
-                        !handsBusy)
+                    if (keyboard.spaceKey.wasPressedThisFrame && jumpHeight<=.001f && !handsBusy)
                     {
-                        if (!hallPhysics) jumpVelocity = 5.5f;
-                        else if (characterController && characterController.isGrounded) fallSpeed = 5.5f;
+                        if (!InSewer && !hallPhysics) jumpVelocity = 5.5f;
+                        else if (characterController && characterController.enabled && characterController.isGrounded)
+                            fallSpeed = 5.5f;
                     }
                     if (!factory && keyboard.eKey.wasPressedThisFrame) Whistle();
                     if (!factory && keyboard.rKey.wasPressedThisFrame) Party();

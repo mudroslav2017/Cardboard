@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.Controls;
@@ -11,7 +12,10 @@ namespace Cardboard
     {
         const float Reach = 65f;
         const float ShotInterval = .28f;
-        const float TraceDuration = .085f;
+        const float TraceDuration = .13f;
+        const float DirectPushSpeed = 16f;
+        const float ShockwaveRadius = 1.65f;
+        const float ShockwaveSpeed = 8f;
         const double EntryWindow = 3;
         const int KeyMask = 0x5b;
         static readonly byte[] Entry = { 78, 84, 120, 122, 122 };
@@ -20,6 +24,8 @@ namespace Cardboard
         const int ShotLayers = Physics.DefaultRaycastLayers & ~((1 << 10) | (1 << CardboardMarkerHand.HandLayer));
 
         readonly RaycastHit[] hits = new RaycastHit[64];
+        readonly Collider[] nearbyColliders = new Collider[64];
+        readonly HashSet<Rigidbody> pushedBodies = new HashSet<Rigidbody>();
         CardboardFactoryGame game;
         R82C4916Model model;
         GameObject view;
@@ -141,10 +147,15 @@ namespace Cardboard
             if (useMouse && mouse.leftButton.wasPressedThisFrame && now >= nextShot)
                 Fire(lens.ViewportPointToRay(new Vector3(.5f, .5f)), now);
             raise = Mathf.MoveTowards(raise, 0f, Time.deltaTime * 4f);
-            recoil *= Mathf.Exp(-Time.deltaTime * 14f);
-            view.transform.localPosition = RestPosition + new Vector3(0f, -.15f * raise, -.075f * recoil);
-            view.transform.localRotation = Quaternion.Euler(-4f - 7f * recoil + 20f * raise, -6f, -5f);
-            if (trace.enabled && now >= traceUntil) trace.enabled = false;
+            recoil *= Mathf.Exp(-Time.deltaTime * 12f);
+            view.transform.localPosition = RestPosition + new Vector3(0f, -.15f * raise, -.12f * recoil);
+            view.transform.localRotation = Quaternion.Euler(-4f - 13f * recoil + 20f * raise, -6f, -5f);
+            if (trace.enabled)
+            {
+                float remaining = Mathf.Clamp01((traceUntil - now) / TraceDuration);
+                trace.widthMultiplier = Mathf.Lerp(.25f, 1f, remaining);
+                trace.enabled = remaining > 0f;
+            }
         }
 
         bool Equip()
@@ -181,14 +192,13 @@ namespace Cardboard
             effects.transform.SetParent(transform, false);
             trace = effects.GetComponent<LineRenderer>();
             trace.sharedMaterial = model.Trace;
-            trace.startWidth = .027f;
-            trace.endWidth = .009f;
+            trace.widthCurve = AnimationCurve.Linear(0f, .056f, 1f, .02f);
             trace.shadowCastingMode = ShadowCastingMode.Off;
             trace.receiveShadows = false;
             trace.enabled = false;
             speaker = effects.GetComponent<AudioSource>();
             speaker.playOnAwake = false;
-            speaker.volume = .45f;
+            speaker.volume = .7f;
             pulseSound = MakePulseSound();
             return true;
         }
@@ -270,27 +280,72 @@ namespace Cardboard
             return best < float.PositiveInfinity;
         }
 
-        static bool ApplyContact(RaycastHit hit, FactoryRatTarget rat, Vector3 direction)
+        bool ApplyContact(RaycastHit hit, FactoryRatTarget rat, Vector3 direction)
         {
+            var body = LooseBody(hit.collider);
+            if (body) PushBody(body, hit.point, direction, DirectPushSpeed);
+            bool pushedNearby = PushNearbyBodies(hit.point + hit.normal * .035f, body);
+
             if (rat) { rat.Remove(); return true; }
             var worker = hit.collider.GetComponentInParent<FactoryWorkerImpact>();
-            if (worker) { worker.ReceiveImpact(direction, 3f); return true; }
-            var prop = hit.collider.GetComponentInParent<FactoryPhysicsProp>();
-            if (!prop || prop.IsHeld || !prop.Body || prop.Body.isKinematic) return false;
-            prop.Body.AddForceAtPosition(direction * 2.2f, hit.point, ForceMode.Impulse);
-            return true;
+            if (worker) { worker.ReceiveGaussImpact(direction); return true; }
+            return body || pushedNearby;
+        }
+
+        bool PushNearbyBodies(Vector3 origin, Rigidbody directHit)
+        {
+            var buffer = nearbyColliders;
+            int count = Physics.OverlapSphereNonAlloc(origin, ShockwaveRadius, buffer, ShotLayers, QueryTriggerInteraction.Ignore);
+            if (count == buffer.Length)
+            {
+                buffer = Physics.OverlapSphere(origin, ShockwaveRadius, ShotLayers, QueryTriggerInteraction.Ignore);
+                count = buffer.Length;
+            }
+
+            pushedBodies.Clear();
+            for (int i = 0; i < count; i++)
+            {
+                var collider = buffer[i];
+                var body = LooseBody(collider);
+                if (!body || body == directHit || pushedBodies.Contains(body)) continue;
+
+                Vector3 point = collider.ClosestPoint(origin);
+                float falloff = 1f - Vector3.Distance(origin, point) / ShockwaveRadius;
+                if (falloff <= 0f) continue;
+                if (Physics.Linecast(origin, point, out var obstruction, ShotLayers, QueryTriggerInteraction.Ignore) &&
+                    obstruction.rigidbody != body) continue;
+
+                Vector3 direction = (body.worldCenterOfMass - origin).normalized;
+                PushBody(body, point, direction, ShockwaveSpeed * falloff);
+                pushedBodies.Add(body);
+            }
+            return pushedBodies.Count > 0;
+        }
+
+        static Rigidbody LooseBody(Collider collider)
+        {
+            var prop = collider.GetComponentInParent<FactoryPhysicsProp>();
+            return prop && !prop.IsHeld && prop.Body && !prop.Body.isKinematic ? prop.Body : null;
+        }
+
+        static void PushBody(Rigidbody body, Vector3 point, Vector3 direction, float speed)
+        {
+            // Lift floor props and scale the impulse with mass for a consistent launch speed.
+            direction.y = Mathf.Max(direction.y, .28f);
+            body.AddForceAtPosition(direction.normalized * (speed * body.mass), point, ForceMode.Impulse);
         }
 
         static AudioClip MakePulseSound()
         {
             const int rate = 22050;
-            var samples = new float[rate / 5];
+            var samples = new float[rate / 4];
             for (int i = 0; i < samples.Length; i++)
             {
                 float t = i / (float)rate;
-                float phase = 2f * Mathf.PI * (1050f * t - 2100f * t * t);
-                samples[i] = Mathf.Min(t * 390f, 1f) * Mathf.Exp(-22f * t) *
-                    (.55f * Mathf.Sin(phase) + .35f * Mathf.Sin(2.31f * phase));
+                float bass = .68f * Mathf.Exp(-17f * t) * Mathf.Sin(2f * Mathf.PI * (112f * t - 125f * t * t));
+                float phase = 2f * Mathf.PI * (1200f * t - 2150f * t * t);
+                float crack = Mathf.Exp(-32f * t) * (.22f * Mathf.Sin(phase) + .1f * Mathf.Sin(2.31f * phase));
+                samples[i] = Mathf.Min(t * 650f, 1f) * (bass + crack);
             }
             var clip = AudioClip.Create("R82C4916", samples.Length, 1, rate, false);
             clip.hideFlags = HideFlags.HideAndDontSave;

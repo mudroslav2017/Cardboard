@@ -29,9 +29,10 @@ namespace Cardboard.Editor
         {
             public readonly Vector3 Mouth, Inward, Den, Forage, Waste;
             public readonly FactoryRatTarget.Route[] Routes;
+            public readonly float PipeScale;
 
             public Placement(Vector3 mouth, Vector3 inward, Vector3 den, Vector3 forage, Vector3 waste,
-                FactoryRatTarget.Route[] routes = null)
+                FactoryRatTarget.Route[] routes = null, float pipeScale = 1f)
             {
                 Mouth = mouth;
                 Inward = inward;
@@ -39,6 +40,7 @@ namespace Cardboard.Editor
                 Forage = forage;
                 Waste = waste;
                 Routes = routes;
+                PipeScale = pipeScale;
             }
         }
 
@@ -142,6 +144,7 @@ namespace Cardboard.Editor
                 Vector3 mouth = placement.Mouth, inward = placement.Inward, waste = placement.Waste;
                 var pipe = Group("Rat pipe " + (i + 1), root, mouth);
                 pipe.rotation = Quaternion.LookRotation(inward);
+                pipe.localScale = Vector3.one * placement.PipeScale;
                 Draw(pipe, props.pipe, SewerLight, props.iron, props.rim, props.shadow);
                 var rear = Primitive("Dark pipe interior", pipe, PrimitiveType.Cylinder, new Vector3(0, .33f, -.50f),
                     new Vector3(.71f, .014f, .71f), props.shadow, SewerLight);
@@ -151,8 +154,8 @@ namespace Cardboard.Editor
                 var light = Group("Pipe marker lamp", pipe, new Vector3(0, .86f, -.07f)).gameObject.AddComponent<Light>();
                 light.type = LightType.Point;
                 light.color = new Color(1, .78f, .49f);
-                light.range = 3.8f;
-                light.intensity = 2.1f;
+                light.range = 3.8f * placement.PipeScale;
+                light.intensity = 2.1f * placement.PipeScale * placement.PipeScale;
                 light.GetUniversalAdditionalLightData().renderingLayers = SewerLight;
 
                 var rat = Target(root, "Live rat", FactoryRatFood.LiveRat, mouth, new Vector3(.36f, .30f, .71f));

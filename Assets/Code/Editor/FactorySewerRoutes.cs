@@ -35,7 +35,8 @@ namespace Cardboard.Editor
                 foreach (var socket in group)
                 {
                     float inset = group.Key.transform.Find(FactorySewerMigration.EndWallName(socket.Index)) ? .43f : Inside;
-                    var port = new Node(Floor(socket.Position - socket.Outward * inset, group.Key.name));
+                    var port = new Node(Floor(socket.Position - socket.Outward * (inset * UniformScale(group.Key.transform)),
+                        group.Key.name));
                     ports.Add((group.Key, socket.Index), port);
                     ConnectWithin(hub, port, group.Key);
                 }
@@ -66,7 +67,7 @@ namespace Cardboard.Editor
             }
 
             var delta = port.Point - hub.Point;
-            var side = Vector3.Cross(Vector3.up, delta).normalized;
+            var side = Vector3.Cross(Vector3.up, delta).normalized * UniformScale(module.transform);
             foreach (float offset in new[] { -.35f, .35f, -.65f, .65f, -.9f, .9f })
             {
                 var candidate = (hub.Point + port.Point) * .5f + side * offset;
@@ -80,7 +81,7 @@ namespace Cardboard.Editor
         }
 
         internal Vector3 Landing(Socket socket) =>
-            Floor(socket.Position - socket.Outward * .80f, socket.Module.name);
+            Floor(socket.Position - socket.Outward * (.80f * UniformScale(socket.Module.transform)), socket.Module.name);
 
         internal IEnumerable<(Vector3 from, Vector3 to)> Passages()
         {
@@ -112,18 +113,19 @@ namespace Cardboard.Editor
                 if (!definition.SupportsDen)
                     throw new InvalidOperationException("В этой секции нельзя настроить нору: " + module.name);
                 bool small = definition.Ports[0].Profile == Small;
+                float scale = UniformScale(module.transform);
                 var side = module.transform.forward * (module.ratDen == FactorySewerModule.DenSide.Left ? 1 : -1);
                 var along = module.transform.right;
-                var mouth = Floor(hub.Point + side * (small ? .35f : .44f), module.name);
-                var den = Floor(hub.Point + side * (small ? .59f : .68f), module.name);
-                var forage = Floor(hub.Point + along * .30f, module.name);
-                var waste = Floor(hub.Point - side * .57f - along * .66f, module.name);
+                var mouth = Floor(hub.Point + side * ((small ? .35f : .44f) * scale), module.name);
+                var den = Floor(hub.Point + side * ((small ? .59f : .68f) * scale), module.name);
+                var forage = Floor(hub.Point + along * (.30f * scale), module.name);
+                var waste = Floor(hub.Point - (side * .57f + along * .66f) * scale, module.name);
                 if (!Walkable(mouth, forage) || !Walkable(forage, hub.Point))
                     throw new InvalidOperationException("У норы нет свободного прохода: " + module.name);
                 var routes = RoamingRoutes(hub);
                 if (routes.Length == 0)
                     throw new InvalidOperationException("Нора не связана с другим модулем: " + module.name);
-                placements.Add(new FactoryRatHuntBuilder.Placement(mouth, -side, den, forage, waste, routes));
+                placements.Add(new FactoryRatHuntBuilder.Placement(mouth, -side, den, forage, waste, routes, scale));
             }
             if (placements.Count == 0)
                 throw new InvalidOperationException("Отметьте хотя бы одну нору на прямой трубе.");

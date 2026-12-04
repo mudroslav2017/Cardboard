@@ -20,6 +20,20 @@ namespace Cardboard.Editor
         internal const int Small = 20;
         internal const int Large = 28;
 
+        internal sealed class LocationModel
+        {
+            public readonly string Path;
+            public readonly string OriginMesh;
+            public readonly float Scale;
+
+            public LocationModel(string path, string originMesh, float scale)
+            {
+                Path = path;
+                OriginMesh = originMesh;
+                Scale = scale;
+            }
+        }
+
         internal sealed class Definition
         {
             public readonly string Id;
@@ -28,8 +42,15 @@ namespace Cardboard.Editor
             public readonly Port[] Ports;
             public readonly bool SupportsDen;
             public readonly Vector3 Hub;
+            public readonly LocationModel Location;
 
             public Definition(string id, string label, string group, Vector3 hub, bool supportsDen, params Port[] ports)
+                : this(id, label, group, hub, supportsDen, null, ports)
+            {
+            }
+
+            public Definition(string id, string label, string group, Vector3 hub, bool supportsDen,
+                LocationModel location, params Port[] ports)
             {
                 Id = id;
                 Label = label;
@@ -37,7 +58,29 @@ namespace Cardboard.Editor
                 Hub = hub;
                 SupportsDen = supportsDen;
                 Ports = ports;
+                Location = location;
             }
+        }
+
+        internal readonly struct ModelPart
+        {
+            public readonly string Name;
+            public readonly Mesh Mesh;
+            public readonly Vector3 Position;
+            public readonly Quaternion Rotation;
+            public readonly Vector3 Scale;
+
+            public ModelPart(string name, Mesh mesh, Vector3 position, Quaternion rotation, Vector3 scale)
+            {
+                Name = name;
+                Mesh = mesh;
+                Position = position;
+                Rotation = rotation;
+                Scale = scale;
+            }
+
+            public Matrix4x4 Matrix(Pose pose, float scale) => Matrix4x4.TRS(
+                pose.position + pose.rotation * (Position * scale), pose.rotation * Rotation, Scale * scale);
         }
 
         internal readonly struct Port
@@ -95,10 +138,16 @@ namespace Cardboard.Editor
             Straight("pipe_innerpipes_2x2.8m", "С внутренними трубами", Large, 2, .8852f, "Спецсекции", false),
             Straight("pipe_endofinnerpipe_2x2.8m", "Конец внутренней трубы", Large, 2, .8852f, "Спецсекции", false),
             Straight(HatchId, "Секция с люком", Large, 2, .8852f, "Спецсекции", false),
-            new Definition(LadderId, "Лестница для секции с люком", "Спецсекции", Vector3.zero, false)
+            new Definition(LadderId, "Лестница для секции с люком", "Спецсекции", Vector3.zero, false),
+            // This arch is 1.54 m high in the source. Scale the whole room to give the player headroom.
+            Room("01", "Sewerage_location_01_2ndfloor", Small, Point(11.2699f, -1.1459f, 2.7985f), Vector3.left,
+                modelScale: 1.35f),
+            Room("02", "лока1", Large, Point(7.7005f, -5.2085f, .1764f), new Vector3(-.7805f, 0, .6253f)),
+            Room("03", null, Large, Point(-.8848f, .5656f, .06267f) * 2.978584f, Vector3.right)
         };
 
         static Dictionary<string, MeshFilter> models;
+        static readonly Dictionary<string, ModelPart[]> Parts = new Dictionary<string, ModelPart[]>();
         static readonly Dictionary<string, Definition> Definitions = Catalog.ToDictionary(module => module.Id);
 
         static Definition Straight(string id, string label, int profile, float length, float center,
@@ -115,6 +164,16 @@ namespace Cardboard.Editor
 
         static Port At(int profile, float x, float transverse, Vector3 outward, float height = .1082f) =>
             new Port(profile, Point(x, transverse, height), outward);
+
+        static Definition Room(string number, string originMesh, int profile, Vector3 opening, Vector3 outward,
+            float modelScale = 1f)
+        {
+            string id = "location_" + number;
+            var source = new LocationModel(AssetFolder + "Sewerage_" + id + ".fbx", originMesh, modelScale);
+            var port = new Port(profile, opening * modelScale, outward.normalized);
+            return new Definition(id, "Локация " + number, "Локации",
+                port.LocalPosition - port.Outward * 1.6f, false, source, port);
+        }
 
         internal static Definition Get(string id) =>
             !string.IsNullOrEmpty(id) && Definitions.TryGetValue(id, out var definition) ? definition : null;
@@ -136,7 +195,7 @@ namespace Cardboard.Editor
             return root.transform;
         }
 
-        internal static MeshFilter Model(Definition definition)
+        static MeshFilter PipeModel(Definition definition)
         {
             if (models == null)
             {
@@ -149,31 +208,65 @@ namespace Cardboard.Editor
             return filter;
         }
 
-        internal static Matrix4x4 MeshMatrix(Definition definition, Pose pose)
+        internal static IReadOnlyList<ModelPart> ModelParts(Definition definition)
         {
-            var model = Model(definition).transform;
-            return Matrix4x4.TRS(pose.position, pose.rotation * model.rotation, model.lossyScale);
+            if (Parts.TryGetValue(definition.Id, out var parts) && parts.All(part => part.Mesh)) return parts;
+            if (definition.Location == null)
+            {
+                var model = PipeModel(definition);
+                parts = new[] { new ModelPart("FBX mesh", model.sharedMesh, Vector3.zero,
+                    model.transform.rotation, model.transform.lossyScale) };
+            }
+            else
+            {
+                var source = definition.Location;
+                var asset = AssetDatabase.LoadAssetAtPath<GameObject>(source.Path);
+                if (!asset) throw new InvalidOperationException("Не найден FBX: " + definition.Label);
+                var meshes = asset.GetComponentsInChildren<MeshFilter>(true).Where(filter => filter.sharedMesh).ToArray();
+                var origin = source.OriginMesh == null && meshes.Length == 1 ? meshes[0] :
+                    meshes.FirstOrDefault(filter => filter.name == source.OriginMesh);
+                if (!origin) throw new InvalidOperationException("Не найдена опорная модель: " + definition.Label);
+
+                // Remove the export's yaw and offset while retaining the alignment of the room's meshes.
+                var frame = origin.transform;
+                var forward = Vector3.ProjectOnPlane(-frame.up, Vector3.up);
+                var inverseYaw = Quaternion.Inverse(Quaternion.LookRotation(forward, Vector3.up));
+                parts = meshes.Select(mesh =>
+                {
+                    var transform = mesh.transform;
+                    return new ModelPart(mesh.name, mesh.sharedMesh,
+                        inverseYaw * (transform.position - frame.position) * source.Scale,
+                        inverseYaw * transform.rotation, transform.lossyScale * source.Scale);
+                }).ToArray();
+            }
+            Parts[definition.Id] = parts;
+            return parts;
         }
 
         internal static FactorySewerModule Create(Transform layout, Definition definition, Pose pose, bool registerUndo)
         {
-            var model = Model(definition);
+            var parts = ModelParts(definition);
             var root = new GameObject(ObjectNames.NicifyVariableName(definition.Id));
             root.transform.SetParent(layout, false);
             root.transform.SetPositionAndRotation(pose.position, pose.rotation);
             var module = root.AddComponent<FactorySewerModule>();
             module.moduleId = definition.Id;
 
-            var visual = new GameObject("FBX mesh") { layer = EnvironmentLayer };
-            visual.transform.SetParent(root.transform, false);
-            visual.transform.localRotation = model.transform.rotation;
-            visual.transform.localScale = model.transform.lossyScale;
-            visual.AddComponent<MeshFilter>().sharedMesh = model.sharedMesh;
-            var renderer = visual.AddComponent<MeshRenderer>();
-            renderer.sharedMaterial = AssetDatabase.LoadAssetAtPath<Material>(AssetFolder +
+            var material = AssetDatabase.LoadAssetAtPath<Material>(AssetFolder +
                 (definition.Id == LadderId ? "Sewer Iron.mat" : "Sewer Stone.mat"));
-            renderer.renderingLayerMask = LightLayer;
-            visual.AddComponent<MeshCollider>().sharedMesh = model.sharedMesh;
+            foreach (var part in parts)
+            {
+                var visual = new GameObject(part.Name) { layer = EnvironmentLayer };
+                visual.transform.SetParent(root.transform, false);
+                visual.transform.localPosition = part.Position;
+                visual.transform.localRotation = part.Rotation;
+                visual.transform.localScale = part.Scale;
+                visual.AddComponent<MeshFilter>().sharedMesh = part.Mesh;
+                var renderer = visual.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial = material;
+                renderer.renderingLayerMask = LightLayer;
+                visual.AddComponent<MeshCollider>().sharedMesh = part.Mesh;
+            }
             if (registerUndo) Undo.RegisterCreatedObjectUndo(root, "Поставить модуль канализации");
             return module;
         }
@@ -185,8 +278,9 @@ namespace Cardboard.Editor
             lamp.transform.localPosition = localPoint;
             var source = lamp.AddComponent<Light>();
             source.type = LightType.Point;
-            source.range = 5.3f;
-            source.intensity = 4;
+            float scale = UniformScale(module.transform);
+            source.range = 5.3f * scale;
+            source.intensity = 4 * scale * scale;
             source.color = new Color(.83f, .90f, 1f);
             source.GetUniversalAdditionalLightData().renderingLayers = LightLayer;
             if (registerUndo) Undo.RegisterCreatedObjectUndo(lamp, "Добавить светильник");
@@ -206,11 +300,21 @@ namespace Cardboard.Editor
             first.Port.Profile == second.Port.Profile && (first.Position - second.Position).sqrMagnitude <= .035f * .035f &&
             Vector3.Dot(first.Outward, second.Outward) < -.999f;
 
-        internal static Pose Attach(Socket socket, Port entry)
+        internal static int CompatiblePortIndex(Definition definition, int preferred, int profile)
+        {
+            var ports = definition.Ports;
+            if (preferred >= 0 && preferred < ports.Length && ports[preferred].Profile == profile)
+                return preferred;
+            return Array.FindIndex(ports, port => port.Profile == profile);
+        }
+
+        internal static float UniformScale(Transform parent) => parent ? parent.lossyScale.x : 1f;
+
+        internal static Pose Attach(Socket socket, Port entry, Transform parent)
         {
             var rotation = Quaternion.LookRotation(-socket.Outward, Vector3.up) *
                 Quaternion.Inverse(Quaternion.LookRotation(entry.Outward, Vector3.up));
-            return new Pose(socket.Position - rotation * entry.LocalPosition, rotation);
+            return new Pose(socket.Position - rotation * (entry.LocalPosition * UniformScale(parent)), rotation);
         }
 
         internal static Pose LadderPose(FactorySewerModule hatch)

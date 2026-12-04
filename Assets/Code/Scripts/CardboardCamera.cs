@@ -124,7 +124,7 @@ namespace Cardboard
             Vector3 movement=player.position-previousPosition;movement.y=0;previousPosition=player.position;
             bool active=(!factory || !factory.PlayerBlocked) && !CardboardMarker.DrawingMode;
             float speed=dt>.00001f?Mathf.Min(movement.magnitude/dt,controller?controller.speed:6):0;
-            TickWalkingMotion(dt,active?speed:0,!controller || controller.JumpHeight<.01f);
+            TickWalkingMotion(dt,active?speed:0,!controller || (controller.JumpHeight<.01f && !controller.SewerAirborne));
             var lunch=factory && factory.lunch && factory.lunch.LocalCarrying ? factory.lunch : null;
             var sway=active && lunch?new Vector3(lunch.SwayOffset,0,0):Vector3.zero;
             float roll=active && lunch?lunch.SwayRoll:0;
