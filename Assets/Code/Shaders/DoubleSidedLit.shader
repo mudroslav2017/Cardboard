@@ -8,6 +8,7 @@ Shader "Cardboard/DoubleSidedLit"
 
         [MainTexture] _BaseMap("Albedo", 2D) = "white" {}
         [MainColor] _BaseColor("Color", Color) = (1,1,1,1)
+        [HideInInspector][NoScaleOffset] _GearHoleMask("Gear Hole Mask", 2D) = "black" {}
 
         _Cutoff("Alpha Cutoff", Range(0.0, 1.0)) = 0.5
 
@@ -186,7 +187,8 @@ Shader "Cardboard/DoubleSidedLit"
             #pragma instancing_options renderinglayer
             #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DOTS.hlsl"
 
-            #include "Packages/com.unity.render-pipelines.universal/Shaders/LitInput.hlsl"
+            #pragma multi_compile_local_fragment _ _CARDBOARD_DAMAGE
+            #include "CardboardDamageLitInput.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitForwardPass.hlsl"
             // Keep URP's PBR, shadow and decal paths; only orient the normal for the visible side.
             void CardboardLitFragment(Varyings input, FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC,
@@ -252,7 +254,9 @@ Shader "Cardboard/DoubleSidedLit"
 
             // -------------------------------------
             // Includes
-            #include "Packages/com.unity.render-pipelines.universal/Shaders/LitInput.hlsl"
+            #pragma multi_compile_local _ _CARDBOARD_DAMAGE
+            #define CARDBOARD_DAMAGE_AUXILIARY_PASS
+            #include "CardboardDamageLitInput.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/Shaders/ShadowCasterPass.hlsl"
             ENDHLSL
         }
@@ -342,7 +346,8 @@ Shader "Cardboard/DoubleSidedLit"
 
             // -------------------------------------
             // Includes
-            #include "Packages/com.unity.render-pipelines.universal/Shaders/LitInput.hlsl"
+            #pragma multi_compile_local_fragment _ _CARDBOARD_DAMAGE
+            #include "CardboardDamageLitInput.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitGBufferPass.hlsl"
             GBufferFragOutput CardboardGBufferFragment(Varyings input, FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC)
             {
@@ -393,7 +398,9 @@ Shader "Cardboard/DoubleSidedLit"
 
             // -------------------------------------
             // Includes
-            #include "Packages/com.unity.render-pipelines.universal/Shaders/LitInput.hlsl"
+            #pragma multi_compile_local _ _CARDBOARD_DAMAGE
+            #define CARDBOARD_DAMAGE_AUXILIARY_PASS
+            #include "CardboardDamageLitInput.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/Shaders/DepthOnlyPass.hlsl"
             ENDHLSL
         }
@@ -448,7 +455,9 @@ Shader "Cardboard/DoubleSidedLit"
 
             // -------------------------------------
             // Includes
-            #include "Packages/com.unity.render-pipelines.universal/Shaders/LitInput.hlsl"
+            #pragma multi_compile_local _ _CARDBOARD_DAMAGE
+            #define CARDBOARD_DAMAGE_AUXILIARY_PASS
+            #include "CardboardDamageLitInput.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitDepthNormalsPass.hlsl"
             void CardboardDepthNormalsFragment(Varyings input, FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC,
                 out half4 outNormalWS : SV_Target0
@@ -555,7 +564,9 @@ Shader "Cardboard/DoubleSidedLit"
             #pragma multi_compile _ LOD_FADE_CROSSFADE
             #pragma shader_feature_local_vertex _ADD_PRECOMPUTED_VELOCITY
 
-            #include "Packages/com.unity.render-pipelines.universal/Shaders/LitInput.hlsl"
+            #pragma multi_compile_local _ _CARDBOARD_DAMAGE
+            #define CARDBOARD_DAMAGE_AUXILIARY_PASS
+            #include "CardboardDamageLitInput.hlsl"
             #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/ObjectMotionVectors.hlsl"
             ENDHLSL
         }
@@ -582,7 +593,9 @@ Shader "Cardboard/DoubleSidedLit"
             #pragma shader_feature_local_vertex _ADD_PRECOMPUTED_VELOCITY
             #define APPLICATION_SPACE_WARP_MOTION 1
 
-            #include "Packages/com.unity.render-pipelines.universal/Shaders/LitInput.hlsl"
+            #pragma multi_compile_local _ _CARDBOARD_DAMAGE
+            #define CARDBOARD_DAMAGE_AUXILIARY_PASS
+            #include "CardboardDamageLitInput.hlsl"
             #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/ObjectMotionVectors.hlsl"
             ENDHLSL
         }

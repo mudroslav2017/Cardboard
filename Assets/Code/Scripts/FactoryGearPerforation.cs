@@ -1,5 +1,5 @@
-using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using Unity.Collections;
 using UnityEngine;
 
 namespace Cardboard
@@ -63,11 +63,13 @@ namespace Cardboard
             }
         }
 
-        internal static void Cut(Mesh mesh, int submesh, Rect footprint, Vector2 tiling, Vector2 offset,
-            int width, int height, HashSet<int> holes, List<int> added)
+        internal const int MaskSize = 512;
+
+        internal static bool Cut(Mesh mesh, int submesh, Rect footprint, NativeArray<byte> mask, int bytesPerPixel)
         {
             var geometry = GeometryByMesh.GetValue(mesh, key => new Geometry(key));
-            if (submesh >= geometry.faces.Length) return;
+            if (submesh >= geometry.faces.Length) return false;
+            bool changed = false;
             var a = ClipA;
             var b = ClipB;
             foreach (var triangle in geometry.faces[submesh])
@@ -80,9 +82,10 @@ namespace Cardboard
                 count = Clip(b, count, a, 0, footprint.xMax, -1f);
                 count = Clip(a, count, b, 1, footprint.yMin, 1f);
                 count = Clip(b, count, a, 1, footprint.yMax, -1f);
-                for (int i = 0; i < count; i++) a[i].uv = Vector2.Scale(a[i].uv, tiling) + offset;
-                for (int i = 1; i + 1 < count; i++) Raster(a[0].uv, a[i].uv, a[i + 1].uv, width, height, holes, added);
+                for (int i = 1; i + 1 < count; i++)
+                    changed |= Raster(a[0].uv, a[i].uv, a[i + 1].uv, mask, bytesPerPixel);
             }
+            return changed;
         }
 
         static int Clip(Vertex[] input, int count, Vertex[] output, int axis, float plane, float side)
@@ -103,25 +106,29 @@ namespace Cardboard
             return length;
         }
 
-        static void Raster(Vector2 a, Vector2 b, Vector2 c, int width, int height, HashSet<int> holes, List<int> added)
+        static bool Raster(Vector2 a, Vector2 b, Vector2 c, NativeArray<byte> mask, int bytesPerPixel)
         {
             Vector2 u = b - a, v = c - a;
             float determinant = Cross(u, v);
-            if (Mathf.Abs(determinant) < .00000001f) return;
+            if (Mathf.Abs(determinant) < .00000001f) return false;
             float inv = 1f / determinant;
             Vector2 min = Vector2.Min(a, Vector2.Min(b, c));
             Vector2 max = Vector2.Max(a, Vector2.Max(b, c));
-            int x0 = Mathf.Max(0, Mathf.FloorToInt(min.x * width)), x1 = Mathf.Min(width - 1, Mathf.CeilToInt(max.x * width));
-            int y0 = Mathf.Max(0, Mathf.FloorToInt(min.y * height)), y1 = Mathf.Min(height - 1, Mathf.CeilToInt(max.y * height));
+            int x0 = Mathf.Max(0, Mathf.FloorToInt(min.x * MaskSize)), x1 = Mathf.Min(MaskSize - 1, Mathf.CeilToInt(max.x * MaskSize));
+            int y0 = Mathf.Max(0, Mathf.FloorToInt(min.y * MaskSize)), y1 = Mathf.Min(MaskSize - 1, Mathf.CeilToInt(max.y * MaskSize));
+            bool changed = false;
             for (int y = y0; y <= y1; y++)
             for (int x = x0; x <= x1; x++)
             {
-                Vector2 sample = new Vector2((x + .5f) / width, (y + .5f) / height) - a;
+                Vector2 sample = new Vector2((x + .5f) / MaskSize, (y + .5f) / MaskSize) - a;
                 float bu = Cross(sample, v) * inv, bv = Cross(u, sample) * inv;
                 if (bu < 0f || bv < 0f || bu + bv > 1f) continue;
-                int index = y * width + x;
-                if (holes.Add(index)) added.Add(index);
+                int index = (y * MaskSize + x) * bytesPerPixel;
+                if (mask[index] != 0) continue;
+                mask[index] = byte.MaxValue;
+                changed = true;
             }
+            return changed;
         }
 
         static float Cross(Vector2 a, Vector2 b) => a.x * b.y - a.y * b.x;

@@ -200,6 +200,11 @@ namespace Cardboard
             if (!source) return null;
             var material = new Material(source);
             if (soakedShader) material.shader = soakedShader;
+            if (source.IsKeywordEnabled(CardboardDrawingSurface.GearDamageKeyword))
+            {
+                material.SetTexture(CardboardDrawingSurface.GearHoleMask, source.GetTexture(CardboardDrawingSurface.GearHoleMask));
+                material.EnableKeyword(CardboardDrawingSurface.GearDamageKeyword);
+            }
             return material;
         }
 

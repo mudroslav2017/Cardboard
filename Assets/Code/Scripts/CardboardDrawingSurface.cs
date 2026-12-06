@@ -31,8 +31,10 @@ namespace Cardboard
         readonly Texture2D[] textures=new Texture2D[2];
         readonly Color32[][] pixels=new Color32[2][];
         readonly Color32[][] basePixels=new Color32[2][];
-        readonly HashSet<int>[] gearHoles = { new HashSet<int>(), new HashSet<int>() };
-        List<int> newGearPixels;
+        internal static readonly int GearHoleMask = Shader.PropertyToID("_GearHoleMask");
+        internal const string GearDamageKeyword = "_CARDBOARD_DAMAGE";
+        static byte[] emptyGearMask;
+        readonly Texture2D[] gearMasks = new Texture2D[2];
         List<Material> gearMaterials;
         Material[] originals;
         readonly Dictionary<int,Color>[] inkLayers={new Dictionary<int,Color>(),new Dictionary<int,Color>()};
@@ -136,15 +138,45 @@ namespace Cardboard
                 basePixels[side]=textures[side].GetPixels32();pixels[side]=(Color32[])basePixels[side].Clone();
             }
             textures[side].name=name+(side==0?" front":" back")+" • individual marker drawing";
-            instances[side]=new Material(originals[side]) {name=name+" • marker ink "+side};
-            instances[side].mainTexture=textures[side];instances[side].SetTexture("_BaseMap",textures[side]);
-            if(wallTile)
+            var materials=display.sharedMaterials;
+            materials[side]=UpdateMaterial(side);
+            display.sharedMaterials=materials;
+        }
+
+        Material UpdateMaterial(int side)
+        {
+            // The folding rig observes material replacements, while the mask itself is shared.
+            if (instances[side]) Destroy(instances[side]);
+            var source = originals[side];
+            var ink = textures[side];
+            var mask = gearMasks[side];
+            if (!ink && !mask)
             {
-                var texture=textures[side];
-                instances[side].SetTextureScale("_BaseMap",new Vector2((float)(texture.width-2*WallTextureBorder)/texture.width,(float)(texture.height-2*WallTextureBorder)/texture.height));
-                instances[side].SetTextureOffset("_BaseMap",new Vector2((float)WallTextureBorder/texture.width,(float)WallTextureBorder/texture.height));
+                instances[side] = null;
+                return source;
             }
-            var materials=display.sharedMaterials;materials[side]=instances[side];display.sharedMaterials=materials;
+            var material = instances[side] = new Material(source) { name = name + " • surface " + side };
+            if (mask)
+            {
+                if (!material.HasProperty(GearHoleMask)) material.shader = Shader.Find(CardboardSurface.ShaderName);
+                material.SetTexture(GearHoleMask, mask);
+                material.EnableKeyword(GearDamageKeyword);
+                material.SetOverrideTag("RenderType", "TransparentCutout");
+                material.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
+            }
+            if (ink)
+            {
+                material.mainTexture = ink;
+                material.SetTexture("_BaseMap", ink);
+                if (wallTile)
+                {
+                    material.SetTextureScale("_BaseMap", new Vector2((float)(ink.width - 2 * WallTextureBorder) / ink.width,
+                        (float)(ink.height - 2 * WallTextureBorder) / ink.height));
+                    material.SetTextureOffset("_BaseMap", new Vector2((float)WallTextureBorder / ink.width,
+                        (float)WallTextureBorder / ink.height));
+                }
+            }
+            return material;
         }
 
         // The two faces have independent ink; radius is measured on the physical sheet.
@@ -184,7 +216,6 @@ namespace Cardboard
                         if(erase)
                         {
                             int eraseIndex=y*width+x;
-                            if (gearHoles[side].Contains(eraseIndex)) continue;
                             if(!inkLayers[side].TryGetValue(eraseIndex,out var erasedInk))continue;
                             erasedInk.a*=1-coverage;
                             if(erasedInk.a<.003f){inkLayers[side].Remove(eraseIndex);erasedInk=Color.clear;}else inkLayers[side][eraseIndex]=erasedInk;
@@ -192,7 +223,6 @@ namespace Cardboard
                             continue;
                         }
                         int index=y*width+x;float alpha=coverage*.72f;
-                        if (gearHoles[side].Contains(index)) continue;
                         inkPixels[index]=Color.Lerp(inkPixels[index],color,alpha);
                         inkLayers[side].TryGetValue(index,out var old);float combined=alpha+old.a*(1-alpha);
                         var ink=(color*alpha+old*(old.a*(1-alpha)))/combined;ink.a=combined;inkLayers[side][index]=ink;
@@ -220,12 +250,9 @@ namespace Cardboard
                 {
                     var source=(Texture2D)material.mainTexture;basePixels[side]=source.GetPixels32();pixels[side]=(Color32[])basePixels[side].Clone();
                     foreach(var ink in inkLayers[side])if(ink.Key<pixels[side].Length)pixels[side][ink.Key]=Color.Lerp(pixels[side][ink.Key],ink.Value,ink.Value.a);
-                    UploadGearMask(side);
-                    instances[side].CopyPropertiesFromMaterial(material);instances[side].mainTexture=textures[side];instances[side].SetTexture("_BaseMap",textures[side]);
-                    if (gearHoles[side].Count > 0) EnableGearCutout(instances[side]);
-                    materials[side]=instances[side];
+                    UploadDrawing(side);
                 }
-                else materials[side]=material;
+                materials[side]=side<instances.Length?UpdateMaterial(side):material;
             }
             display.sharedMaterials=materials;
         }
@@ -241,7 +268,7 @@ namespace Cardboard
                 inkLayers[side].Clear();
                 if(!textures[side] || originals==null) continue;
                 pixels[side]=transparentInk?new Color32[textures[side].width*textures[side].height]:(Color32[])basePixels[side].Clone();
-                UploadGearMask(side);
+                UploadDrawing(side);
             }
             if(transparentInk && display)display.enabled=false;
         }
@@ -261,99 +288,65 @@ namespace Cardboard
             var footprint = new Rect(point - half, 2f * half);
 
             bool changed = false;
-            newGearPixels ??= new List<int>();
             for (int side = 0; side < Mathf.Min(2, Mathf.Min(mesh.subMeshCount, gearMaterials.Count)); side++)
             {
-                var material = gearMaterials[side];
-                if (!material || !(material.mainTexture is Texture2D source) || !source.isReadable) continue;
-                bool firstHole = gearHoles[side].Count == 0;
-                newGearPixels.Clear();
-                FactoryGearPerforation.Cut(mesh, side, footprint, material.mainTextureScale, material.mainTextureOffset,
-                    source.width, source.height, gearHoles[side], newGearPixels);
-                if (newGearPixels.Count == 0) continue;
-
-                EnsureTexture(side);
+                if (!gearMaterials[side]) continue;
+                bool firstHole = !gearMasks[side];
+                var mask = firstHole ? CreateGearMask() : gearMasks[side];
+                int bytesPerPixel = mask.format == TextureFormat.R8 ? 1 : 4;
+                if (!FactoryGearPerforation.Cut(mesh, side, footprint, mask.GetRawTextureData<byte>(), bytesPerPixel))
+                {
+                    if (firstHole) Destroy(mask);
+                    continue;
+                }
+                mask.Apply(false, false);
                 if (firstHole)
                 {
-                    EnsureGearAlphaTexture(side);
-                    // The folded copy also needs to see the new alpha-clipping material.
-                    var previous = instances[side];
-                    var cutout = new Material(previous);
-                    EnableGearCutout(cutout);
-                    var current = display.sharedMaterials;
-                    current[side] = instances[side] = cutout;
-                    display.sharedMaterials = current;
-                    Destroy(previous);
+                    gearMasks[side] = mask;
+                    var materials = display.sharedMaterials;
+                    originals ??= (Material[])materials.Clone();
+                    materials[side] = UpdateMaterial(side);
+                    display.sharedMaterials = materials;
                 }
-                var texture = textures[side];
-                var atlas = texture.GetPixelData<Color32>(0);
-                foreach (int index in newGearPixels)
-                {
-                    var color = pixels[side][index];
-                    color.a = 0;
-                    atlas[index] = pixels[side][index] = color;
-                }
-                texture.Apply(true, false);
                 changed = true;
             }
             return changed;
         }
 
-        void EnsureGearAlphaTexture(int side)
+        static Texture2D CreateGearMask()
         {
-            var original = textures[side];
-            if (original.format == TextureFormat.RGBA32) return;
-            var alpha = new Texture2D(original.width, original.height, TextureFormat.RGBA32, original.mipmapCount > 1)
+            const int size = FactoryGearPerforation.MaskSize;
+            bool singleChannel = SystemInfo.SupportsTextureFormat(TextureFormat.R8);
+            var mask = new Texture2D(size, size, singleChannel ? TextureFormat.R8 : TextureFormat.RGBA32, false, true)
             {
-                name = original.name,
-                filterMode = original.filterMode,
-                wrapMode = original.wrapMode,
-                anisoLevel = original.anisoLevel
+                name = "Gear hole mask",
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp
             };
-            textures[side] = alpha;
-            alpha.SetPixels32(pixels[side]);
-            instances[side].mainTexture = alpha;
-            Destroy(original);
+            int byteCount = size * size * (singleChannel ? 1 : 4);
+            if (emptyGearMask == null || emptyGearMask.Length != byteCount) emptyGearMask = new byte[byteCount];
+            mask.SetPixelData(emptyGearMask, 0);
+            return mask;
         }
 
-        static void EnableGearCutout(Material material)
+        void UploadDrawing(int side)
         {
-            material.SetFloat("_AlphaClip", 1f);
-            material.SetFloat("_Cutoff", .5f);
-            material.EnableKeyword("_ALPHATEST_ON");
-            material.SetOverrideTag("RenderType", "TransparentCutout");
-            material.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
-        }
-
-        void UploadGearMask(int side)
-        {
-            foreach (int index in gearHoles[side])
-            {
-                var color = pixels[side][index];
-                color.a = 0;
-                pixels[side][index] = color;
-            }
             textures[side].SetPixels32(pixels[side]);
             textures[side].Apply(true, false);
         }
 
         internal void RepairGearHoles()
         {
-            for (int side = 0; side < gearHoles.Length; side++)
+            Material[] materials = null;
+            for (int side = 0; side < gearMasks.Length; side++)
             {
-                if (gearHoles[side].Count == 0) continue;
-                foreach (int index in gearHoles[side])
-                {
-                    var color = basePixels[side][index];
-                    pixels[side][index] = inkLayers[side].TryGetValue(index, out var ink)
-                        ? Color.Lerp(color, new Color(ink.r, ink.g, ink.b, 1f), ink.a) : color;
-                }
-                gearHoles[side].Clear();
-                UploadGearMask(side);
-                var target = instances[side];
-                target.CopyPropertiesFromMaterial(originals[side]);
-                target.mainTexture = textures[side];
+                if (!gearMasks[side]) continue;
+                Destroy(gearMasks[side]);
+                gearMasks[side] = null;
+                materials ??= display.sharedMaterials;
+                materials[side] = UpdateMaterial(side);
             }
+            if (materials != null) display.sharedMaterials = materials;
         }
 
         void OnDestroy()
@@ -363,6 +356,7 @@ namespace Cardboard
             {
                 if(instances[side]) Destroy(instances[side]);
                 if(textures[side]) Destroy(textures[side]);
+                if(gearMasks[side]) Destroy(gearMasks[side]);
             }
         }
     }

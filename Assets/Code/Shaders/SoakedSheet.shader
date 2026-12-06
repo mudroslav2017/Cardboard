@@ -8,6 +8,7 @@ Shader "Cardboard/Soaked Sheet"
 
         [MainTexture] _BaseMap("Albedo", 2D) = "white" {}
         [MainColor] _BaseColor("Color", Color) = (1,1,1,1)
+        [HideInInspector][NoScaleOffset] _GearHoleMask("Gear Hole Mask", 2D) = "black" {}
 
         [HideInInspector] _CardboardWetSpot("Wet spot", Vector) = (0,0,0,0)
         [HideInInspector] _CardboardWetAmount("Wet amount", Float) = 0
@@ -188,7 +189,8 @@ Shader "Cardboard/Soaked Sheet"
             #pragma instancing_options renderinglayer
             #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DOTS.hlsl"
 
-            #include "Packages/com.unity.render-pipelines.universal/Shaders/LitInput.hlsl"
+            #pragma multi_compile_local_fragment _ _CARDBOARD_DAMAGE
+            #include "CardboardDamageLitInput.hlsl"
             #ifndef REQUIRES_WORLD_SPACE_POS_INTERPOLATOR
                 #define REQUIRES_WORLD_SPACE_POS_INTERPOLATOR
             #endif
