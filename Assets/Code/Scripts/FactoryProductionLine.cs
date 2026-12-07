@@ -41,7 +41,9 @@ namespace Cardboard
         bool HandsBusy => game.MultiplayerPrototype ? coopHands != null && coopHands.Prop > 0 : game.HandsBusy;
 
         internal bool Carrying => work == Work.InHand && piece && piece.gameObject.activeSelf;
+        internal Transform HeldItem => Carrying ? piece.transform : null;
         internal bool HoldsPlayer => ride != Ride.None || work == Work.Cutting;
+        internal bool Processing => work == Work.Rolling || work == Work.Drilling;
         internal bool LatheRunning => work == Work.Cutting;
         internal int Cuts => cuts;
         internal int Misses => misses;

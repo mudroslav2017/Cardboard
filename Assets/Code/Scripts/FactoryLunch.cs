@@ -157,7 +157,7 @@ namespace Cardboard
             {
                 var lens = game.ActionLens;
                 BeginCarry(lens.position, lens.rotation);
-            }, available: () => State == LunchState.Stowed);
+            }, available: () => State is LunchState.Carrying or LunchState.Stowed);
         }
         void Update()
         {

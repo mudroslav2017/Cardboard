@@ -24,7 +24,7 @@ namespace Cardboard
         [SerializeField, Range(15f, 70f)] float spillAngle = 41f;
 
         [Header("Freight")]
-        [SerializeField] FactoryCraneLoad load;
+        [SerializeField] FactoryCraneLoad load, assemblyLoad;
         [SerializeField] Transform loadHome, assemblyHome;
         [SerializeField] FactoryStaffedGearLine[] staffedLines = System.Array.Empty<FactoryStaffedGearLine>();
         [SerializeField] Rigidbody truck;
@@ -34,13 +34,6 @@ namespace Cardboard
         [SerializeField] FactoryForklift forklift;
 
         enum TruckPhase { Parked, Dispatching, Departing, Reversing }
-        static readonly Color[] TruckPaint =
-        {
-            new Color(.74f, .51f, .32f),
-            new Color(.57f, .66f, .40f),
-            new Color(.68f, .39f, .23f)
-        };
-
         CardboardRunner operatorPlayer;
         CardboardCamera view;
         FactoryCraneGauge loadGauge;
@@ -51,7 +44,8 @@ namespace Cardboard
         bool enteringHatch;
         const float HatchDuration = 1.85f;
         const float OverloadHold = .16f;
-        bool operating, waitForInteractRelease, releaseLoad, resetLoad, mustClearHook, attemptedLanding, landingFault;
+        bool operating, waitForInteractRelease, releaseLoad, resetLoad, attemptedLanding, landingFault;
+        FactoryCraneLoad activeLoad, releasedLoad;
         float railInput, slewInput, hoistInput, precision;
         float railVelocity, slewVelocity;
         float startRail, faultDelay, spillTime, latchTime, settleTime, recoverTime, dispatchTime;
@@ -65,8 +59,11 @@ namespace Cardboard
 
         public bool HatchInMotion { get; private set; }
         public bool HoldsPlayer => operating || climbBottom != null || HatchInMotion || (forklift && forklift.Driving);
-        internal FactoryCraneLoad PickupPallet => truckPhase == TruckPhase.Parked && !attemptedLanding && load.Ready ? load : null;
-        Transform PalletHome => !game.MultiplayerPrototype && assemblyHome ? assemblyHome : loadHome;
+        internal FactoryCraneLoad PickupPallet => CanPickUp(load) ? load : null;
+        internal FactoryCraneLoad AssemblyPallet => !game.MultiplayerPrototype && CanPickUp(assemblyLoad) ? assemblyLoad : null;
+        bool CarryingLoad => activeLoad && activeLoad.Attached;
+        bool CanPickUp(FactoryCraneLoad pallet) => truckPhase == TruckPhase.Parked &&
+            pallet && pallet.isActiveAndEnabled && pallet.Ready && !pallet.Spilled && !(attemptedLanding && pallet == activeLoad);
         internal bool IsAvailable => isActiveAndEnabled && hoistLine;
 
         internal bool TryGetForkliftSeat(Transform player, out Vector3 position, out float yaw)
@@ -114,10 +111,17 @@ namespace Cardboard
             truck.position = dock.position;
             deliveries = 0;
             faultDelay = 0f;
-            truckDamage.Restore(TruckPaint[0]);
+            truckDamage.Restore();
             partitionDamage.Restore();
-            load.ClearAssembly();
-            RestoreLoad();
+            releasedLoad = null;
+            ClearActiveLoad();
+            RestoreLoad(load);
+            if (assemblyLoad)
+            {
+                assemblyLoad.ClearAssembly();
+                if (game.MultiplayerPrototype) assemblyLoad.gameObject.SetActive(false);
+                else RestoreLoad(assemblyLoad);
+            }
             hoistLine.ResetAt(tip.position, hoistLine.InitialLength);
         }
 
@@ -345,9 +349,9 @@ namespace Cardboard
             faultDelay = Mathf.Max(0f, faultDelay - dt);
             if (operating) MoveCrane(dt);
             float winding = operating ? hoistInput * hoistSpeed * precision : 0f;
-            if (forklift && forklift.Driving && !load.Attached)
+            if (forklift && forklift.Driving && !CarryingLoad)
                 winding = Mathf.Clamp((hoistLine.Length - 3f) / dt, 0f, 2.7f);
-            hoistLine.Drive(tip.position, winding, load.Attached, dt);
+            hoistLine.Drive(tip.position, winding, CarryingLoad, dt);
 
             if (truckPhase == TruckPhase.Parked) UpdateLoad(dt);
             else UpdateTruck(dt);
@@ -374,10 +378,10 @@ namespace Cardboard
         void LateUpdate()
         {
             if (coopReplica) return;
-            string status = load.Spilled ? "REPLACING SPILLED LOAD" :
+            string status = activeLoad && activeLoad.Spilled ? "REPLACING SPILLED LOAD" :
                 truckPhase == TruckPhase.Reversing ? "TRUCK REVERSING" :
-                truckPhase != TruckPhase.Parked ? "TRUCK DEPARTING" : !load.Ready ? load.WaitingPrompt :
-                load.Attached ? (OnTrailer() ? "ON DECK / SPACE" : "LOAD ON HOOK") : "HOOK READY";
+                truckPhase != TruckPhase.Parked ? "TRUCK DEPARTING" :
+                CarryingLoad ? (OnTrailer(activeLoad) ? "ON DECK / SPACE" : "LOAD ON HOOK") : "HOOK READY";
             if (boardStatus.text != status) boardStatus.text = status;
             string count = $"LOADS {deliveries}  /  TRUCK {truckDamage.Condition}%";
             if (boardCount.text != count) boardCount.text = count;
@@ -472,10 +476,11 @@ namespace Cardboard
                 loadGauge = FactoryCraneGauge.Create(hud.transform);
             }
             loadGauge.gameObject.SetActive(true);
-            var deflection = load.Attached || load.Spilled ? loadDeflection : Vector2.zero;
+            bool spilled = activeLoad && activeLoad.Spilled;
+            var deflection = CarryingLoad || spilled ? loadDeflection : Vector2.zero;
             // At the angle limit the gauge is orange. Time spent over it fills the final band.
-            float stress = load.Attached ? .8f * Mathf.Clamp01(swingRatio) + .2f * Mathf.Clamp01(spillTime / OverloadHold) : 0f;
-            loadGauge.Present(deflection, stress, load.Spilled, dt);
+            float stress = CarryingLoad ? .8f * Mathf.Clamp01(swingRatio) + .2f * Mathf.Clamp01(spillTime / OverloadHold) : 0f;
+            loadGauge.Present(deflection, stress, spilled, dt);
         }
 
         void SampleLoadSwing()
@@ -500,42 +505,50 @@ namespace Cardboard
         {
             if (resetLoad)
             {
-                RestoreLoad();
+                RestoreLoad(activeLoad ? activeLoad : load);
                 hoistLine.ResetAt(tip.position, Mathf.Min(hoistLine.Length, 3f));
                 return;
             }
 
-            if (!load.Ready) return;
-            if (load.Body.position.y < PalletHome.position.y - 3f)
-            {
-                RestoreLoad();
-                return;
-            }
+            RecoverFallenLoad(load);
+            if (!game.MultiplayerPrototype && assemblyLoad) RecoverFallenLoad(assemblyLoad);
+            if (releasedLoad && (hook.position - releasedLoad.Eye).sqrMagnitude > .53f * .53f)
+                releasedLoad = null;
+            if (activeLoad) AdvancePayload(dt);
+            if (operating && !activeLoad && !TryLatch(PickupPallet)) TryLatch(AssemblyPallet);
+        }
 
-            if (load.Spilled)
+        void RecoverFallenLoad(FactoryCraneLoad pallet)
+        {
+            if (pallet.Ready && pallet.Body.position.y < HomeFor(pallet).position.y - 3f)
+                RestoreLoad(pallet);
+        }
+
+        void AdvancePayload(float dt)
+        {
+            var pallet = activeLoad;
+            if (pallet.Spilled)
             {
                 recoverTime -= dt;
-                if (recoverTime <= 0f) RestoreLoad();
+                if (recoverTime <= 0f) RestoreLoad(pallet);
                 return;
             }
 
-            Vector3 offset = hook.position - load.Eye;
-            if (offset.sqrMagnitude > .53f * .53f) mustClearHook = false;
-            if (load.Attached)
+            if (pallet.Attached)
             {
                 SampleLoadSwing();
                 if (releaseLoad)
                 {
-                    Vector3 movement = load.Body.linearVelocity;
+                    Vector3 movement = pallet.Body.linearVelocity;
                     movement.y = 0f;
                     bool motorRunning = Mathf.Abs(railVelocity) > .85f || Mathf.Abs(slewVelocity) > 9f;
-                    if (motorRunning || (!OnTrailer() && movement.sqrMagnitude > 1.12f))
+                    if (motorRunning || (!OnTrailer(pallet) && movement.sqrMagnitude > 1.12f))
                     {
                         SpillLoad("Released the pallet while the crane was moving.");
                         return;
                     }
-                    load.Detach();
-                    mustClearHook = true;
+                    pallet.Detach();
+                    releasedLoad = pallet;
                     attemptedLanding = true;
                     settleTime = 0f;
                     return;
@@ -548,55 +561,60 @@ namespace Cardboard
 
             if (attemptedLanding)
             {
-                bool still = load.Body.linearVelocity.sqrMagnitude <= .15f && load.Body.angularVelocity.sqrMagnitude <= .3f;
+                bool still = pallet.Body.linearVelocity.sqrMagnitude <= .15f && pallet.Body.angularVelocity.sqrMagnitude <= .3f;
                 settleTime = still ? settleTime + dt : 0f;
                 if (settleTime >= .5f)
                 {
                     attemptedLanding = false;
-                    if (OnTrailer())
+                    if (OnTrailer(pallet))
                     {
-                        load.Secure();
-                        carriedOnTruck = load.Body.position - truck.position;
+                        pallet.Secure();
+                        carriedOnTruck = pallet.Body.position - truck.position;
                         deliveries++;
                         dispatchTime = .9f;
                         truckPhase = TruckPhase.Dispatching;
                         return;
                     }
                     if (!landingFault) Fault("Set the pallet down outside the marked trailer bay.");
+                    ClearActiveLoad();
                 }
             }
+        }
 
+        bool TryLatch(FactoryCraneLoad pallet)
+        {
             // The hook and the pallet eye meet at the center coupling.
-            if (operating && !load.OnForklift && !mustClearHook && !attemptedLanding && offset.sqrMagnitude <= .29f * .29f &&
-                Vector3.Dot(load.Body.rotation * Vector3.up, Vector3.up) > .7f)
-            {
-                load.Attach(hook);
-                SampleLoadSwing();
-                latchTime = spillTime = 0f;
-                landingFault = false;
-            }
+            if (!pallet || pallet.OnForklift || pallet == releasedLoad || (hook.position - pallet.Eye).sqrMagnitude > .29f * .29f ||
+                Vector3.Dot(pallet.Body.rotation * Vector3.up, Vector3.up) <= .7f) return false;
+            activeLoad = pallet;
+            pallet.Attach(hook);
+            SampleLoadSwing();
+            latchTime = spillTime = 0f;
+            landingFault = false;
+            return true;
         }
 
         void SpillLoad(string reason)
         {
-            load.Spill();
+            activeLoad.Spill();
             recoverTime = 7f;
             Fault(reason);
         }
 
-        bool OnTrailer()
+        bool OnTrailer(FactoryCraneLoad pallet)
         {
             Bounds zone = trailerZone.bounds;
-            Bounds footprint = load.Footprint;
+            Bounds footprint = pallet.Footprint;
             return footprint.min.x >= zone.min.x && footprint.max.x <= zone.max.x &&
                 footprint.min.z >= zone.min.z && footprint.max.z <= zone.max.z &&
                 Mathf.Abs(footprint.min.y - zone.min.y) <= .12f &&
-                Vector3.Dot(load.Body.rotation * Vector3.up, Vector3.up) > .94f;
+                Vector3.Dot(pallet.Body.rotation * Vector3.up, Vector3.up) > .94f;
         }
 
         internal void CheckForkliftDelivery(FactoryCraneLoad pallet)
         {
-            if (pallet != load || truckPhase != TruckPhase.Parked || !OnTrailer()) return;
+            if (activeLoad || !CanPickUp(pallet) || !OnTrailer(pallet)) return;
+            activeLoad = pallet;
             attemptedLanding = true;
             landingFault = true;
             settleTime = 0f;
@@ -615,27 +633,36 @@ namespace Cardboard
             Vector3 target = leaving ? tunnel.position : dock.position;
             Vector3 next = Vector3.MoveTowards(truck.position, target, (leaving ? 8.5f : 7f) * dt);
             truck.MovePosition(next);
-            if (leaving) load.Body.MovePosition(next + carriedOnTruck);
+            if (leaving) activeLoad.Body.MovePosition(next + carriedOnTruck);
             if (next != target) return;
 
             if (leaving)
             {
-                load.ClearAssembly();
-                load.gameObject.SetActive(false);
-                truckDamage.Restore(TruckPaint[deliveries % TruckPaint.Length]);
+                activeLoad.ClearAssembly();
+                activeLoad.gameObject.SetActive(false);
+                truckDamage.Restore();
                 truckPhase = TruckPhase.Reversing;
             }
             else
             {
-                RestoreLoad();
+                RestoreLoad(activeLoad);
                 truckPhase = TruckPhase.Parked;
             }
         }
 
-        void RestoreLoad()
+        Transform HomeFor(FactoryCraneLoad pallet) => pallet == assemblyLoad ? assemblyHome : loadHome;
+
+        void RestoreLoad(FactoryCraneLoad pallet)
         {
-            load.ResetLoad(this, PalletHome);
-            mustClearHook = attemptedLanding = landingFault = false;
+            pallet.ResetLoad(this, HomeFor(pallet));
+            if (pallet == releasedLoad) releasedLoad = null;
+            if (pallet == activeLoad) ClearActiveLoad();
+        }
+
+        void ClearActiveLoad()
+        {
+            activeLoad = null;
+            attemptedLanding = landingFault = false;
             settleTime = latchTime = spillTime = 0f;
             loadDeflection = Vector2.zero;
             swingRatio = 0f;

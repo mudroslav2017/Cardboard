@@ -517,6 +517,16 @@ namespace Cardboard
             peeler.SetLocalPositionAndRotation(peelerHome, peelerRotation);
         }
 
+        internal bool UsingCookingTools
+        {
+            get
+            {
+                var mouse = Mouse.current;
+                return Active && (Preparing || charging || Service && Service.LadleBusy ||
+                    HeldUtensil && mouse != null && (mouse.leftButton.isPressed || mouse.rightButton.isPressed));
+            }
+        }
+
         public bool ConsumesMouse(Mouse mouse) => Active && !CardboardMarker.DrawingMode &&
             (Preparing || HeldTransferTool && (charging || mouse.leftButton.isPressed || mouse.leftButton.wasReleasedThisFrame));
 

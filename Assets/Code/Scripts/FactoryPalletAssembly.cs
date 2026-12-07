@@ -8,7 +8,6 @@ namespace Cardboard
     {
         const int Capacity = 10;
         [SerializeField] CardboardFactoryGame game;
-        [SerializeField] Transform liftingEye;
         [SerializeField] FactoryInteractable pickup;
         [SerializeField] BoxCollider intake;
         [SerializeField] TextMesh counter;
@@ -17,14 +16,13 @@ namespace Cardboard
 
         readonly List<FactoryPhysicsProp> gears = new List<FactoryPhysicsProp>(Capacity);
         FactoryCraneLoad load;
+        int packedCount;
+        float stackHeight;
         internal bool Active => game && !game.MultiplayerPrototype;
-        internal bool Ready => gears.Count == Capacity;
+        internal bool Ready => packedCount == Capacity;
         bool Accepting => Active && isActiveAndEnabled && !Ready;
         internal FactoryInteractable Target => Accepting && pickup.isActiveAndEnabled ? pickup : null;
-        internal Transform LiftingEye => liftingEye;
-        internal IReadOnlyList<FactoryPhysicsProp> Gears => gears;
-        internal float StackHeight { get; private set; }
-        internal string WaitingPrompt => $"PALLET  {gears.Count}/{Capacity}";
+        internal string WaitingPrompt => $"PALLET  {packedCount}/{Capacity}";
 
         void Awake() => load = GetComponent<FactoryCraneLoad>();
 
@@ -70,7 +68,8 @@ namespace Cardboard
             bool selected = target && game.HasPart && game.Focus == target && !game.PlayerBlocked && !game.CaptureActive;
             foreach (var shell in outline) shell.enabled = selected;
             if (!counter.gameObject.activeSelf || !game.ActionLens) return;
-            Vector3 position = transform.position + Vector3.up * Mathf.Max(1.55f, StackHeight + .75f);
+            float height = Ready ? load.PackedHeight + .60f : Mathf.Max(1.55f, stackHeight + .75f);
+            Vector3 position = transform.position + Vector3.up * height;
             Vector3 away = Vector3.ProjectOnPlane(position - game.ActionLens.position, Vector3.up);
             if (away.sqrMagnitude > .0001f)
                 counter.transform.SetPositionAndRotation(position, Quaternion.LookRotation(away));
@@ -78,8 +77,18 @@ namespace Cardboard
 
         bool Pack(FactoryPhysicsProp prop)
         {
-            if (!prop || !prop.workbenchPart || prop.IsHeld || prop.Packed || Ready) return false;
+            if (!prop || !prop.workbenchPart || prop.IsHeld || prop.Packed || !Accepting) return false;
             prop.Packed = true;
+            gears.Add(prop);
+            packedCount++;
+            if (Ready)
+            {
+                ClearStagedGears();
+                load.ReleaseForTransport();
+                RefreshControls();
+                game.Toast("PALLET READY FOR THE CRANE", 3);
+                return true;
+            }
             if (packedGearMaterial)
                 foreach (var renderer in prop.GetComponentsInChildren<MeshRenderer>())
                 {
@@ -87,13 +96,7 @@ namespace Cardboard
                     for (int i = 0; i < materials.Length; i++) materials[i] = packedGearMaterial;
                     renderer.sharedMaterials = materials;
                 }
-            gears.Add(prop);
             Restack();
-            if (Ready)
-            {
-                load.ReleaseForTransport();
-                game.Toast("PALLET READY FOR THE CRANE", 3);
-            }
             return true;
         }
 
@@ -120,17 +123,27 @@ namespace Cardboard
                 body.rotation = gear.transform.rotation;
                 heights[column] += thickness + .017f;
             }
-            StackHeight = Mathf.Max(heights.x, heights.y);
-            liftingEye.localPosition = Vector3.up * (StackHeight + .17f);
-            liftingEye.gameObject.SetActive(Active && Ready);
+            stackHeight = Mathf.Max(heights.x, heights.y);
+            RefreshControls();
+        }
+
+        void RefreshControls()
+        {
             intake.enabled = Active && !Ready;
             pickup.enabled = Active && !Ready;
-            pickup.prompt = $"E - PLACE GEAR  /  LMB - TOSS   {gears.Count}/{Capacity}";
-            counter.text = $"{gears.Count}/{Capacity}";
+            pickup.prompt = $"E - PLACE GEAR  /  LMB - TOSS   {packedCount}/{Capacity}";
+            counter.text = $"{packedCount}/{Capacity}";
             counter.gameObject.SetActive(Active);
         }
 
         internal void Clear()
+        {
+            packedCount = 0;
+            ClearStagedGears();
+            Restack();
+        }
+
+        void ClearStagedGears()
         {
             foreach (var gear in gears)
             {

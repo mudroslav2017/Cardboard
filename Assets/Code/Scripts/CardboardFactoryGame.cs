@@ -117,6 +117,7 @@ namespace Cardboard
         float jumpWatch,runSeen,runGrace;
         bool runCharged;
         GameObject carried;
+        internal Transform HeldGear => HasPart && carried ? carried.transform : null;
         [SerializeField] FactoryItemInventory itemInventory;
         FactorySound sound;
         Vector3 pressHome,gateHome;
@@ -579,6 +580,7 @@ namespace Cardboard
                     renderer.sharedMaterials=materials;
                 }
             }
+            if (itemInventory) itemInventory.RefreshHeldPreview();
             if(sound) sound.Play("good");
         }
         void CancelDip() { DippingPart=false;if(carried) carried.SetActive(true); }

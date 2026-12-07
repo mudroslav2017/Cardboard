@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.Rendering;
 
 namespace Cardboard
 {
@@ -113,7 +112,6 @@ namespace Cardboard
             for (int i = 0; i < 3; i++)
                 Box("Thick stock offcut", bin, new Vector3(.04f, .417f + i * .105f, (i - 1) * .08f),
                     new Vector3(.70f - i * .04f, .105f, .61f), Marking);
-            Sign("BLANKS", bin, new Vector3(-.592f, .40f, 0), .13f, .77f);
             Stock = Group("Fresh stock grip", bin, new Vector3(-.12f, .72f, 0));
             StockControl = Hit("Take blank", bin, new Vector3(-.66f, .66f, 0), new Vector3(.40f, .52f, 1.04f));
         }
@@ -134,15 +132,11 @@ namespace Cardboard
             var rollerSupport = Group("Continuous collision deck under rollers", press, new Vector3(0, .831f, 0));
             rollerSupport.gameObject.AddComponent<BoxCollider>().size = new Vector3(ConveyorWidth, .08f, .90f);
             Box("Flat backing between lower rollers", press, new Vector3(0, .836f, 0), new Vector3(2.41f, .06f, .54f), Moving);
-            Box("Press identification plate", press, new Vector3(-1.70f, 1.68f, 0), new Vector3(.06f, .33f, 1.22f), Marking);
-            Sign("ROLLING PRESS", press, new Vector3(-1.738f, 1.68f, 0), .135f, 1.15f);
 
             Conveyor("Long wide infeed conveyor", InfeedStart, InfeedEnd, infeedSlats);
             Conveyor("Short outfeed conveyor", OutfeedStart, OutfeedStop, outfeedSlats);
             Box("First belt access step", root, new Vector3(-2.13f, .152f, 3.42f), new Vector3(.60f, .304f, .90f), Frame, true);
             Box("Second belt access step", root, new Vector3(-1.53f, .298f, 3.42f), new Vector3(.595f, .596f, .90f), Frame, true);
-            Sign("FEED", root, new Vector3(-1.306f, .665f, 4.29f), .13f, .62f);
-            Sign("FLAT STOCK", root, new Vector3(-1.306f, .665f, 8.80f), .12f, 1.14f);
 
             Intake = Group("Intake blank center", root, new Vector3(0, .985f, 3.30f));
             Nip = Group("Nip blank center", root, new Vector3(0, .934f, PressCenter));
@@ -329,8 +323,6 @@ namespace Cardboard
 
             Box("Lathe operation console", lathe, new Vector3(-.89f, 1.08f, 1.12f), new Vector3(.28f, .38f, .67f), Frame);
             LatheMotorButton = Button("Lathe motor start", lathe, new Vector3(-1.077f, 1.125f, 1.12f), StartGreen);
-            Box("Lathe identification plate", lathe, new Vector3(-1.047f, .827f, .49f), new Vector3(.07f, .17f, 1.26f), Marking);
-            Sign("TEMPLATE LATHE", lathe, new Vector3(-1.086f, .827f, .49f), .10f, 1.19f);
             LatheMountControl = Hit("Place template or collect cut gear", lathe, new Vector3(-.64f, 1.43f, 0), new Vector3(.56f, .88f, .99f));
             LatheButtonControl = Hit("Start lathe motor", lathe, new Vector3(-1.147f, 1.125f, 1.12f), new Vector3(.30f, .33f, .41f));
             LatheOperator = Group("Lathe operator feet", lathe, new Vector3(-2.16f, .015f, 0));
@@ -347,8 +339,6 @@ namespace Cardboard
             Box("Drill table support", drill, new Vector3(.11f, .727f, 0), new Vector3(.81f, .115f, .38f), Deck);
             Box("Drill work table", drill, new Vector3(-.29f, .898f, 0), new Vector3(1.74f, .16f, 1.55f), Frame, true);
             Round("Centered drill plate", drill, new Vector3(-.48f, .98f, 0), Vector3.up, .18f, .009f, Moving);
-            Box("Drill identification plate", drill, new Vector3(-1.182f, .894f, 0), new Vector3(.046f, .105f, 1.52f), Marking);
-            Sign("PILLAR DRILL", drill, new Vector3(-1.209f, .896f, 0), .08f, 1.15f);
             for (int sign = -1; sign <= 1; sign += 2)
                 Box("Drill table clamp", drill, new Vector3(-.52f, 1.04f, sign * .598f), new Vector3(.88f, .11f, .17f), Deck);
 
@@ -423,25 +413,6 @@ namespace Cardboard
             collider.size = size;
             collider.isTrigger = true;
             return collider;
-        }
-
-        static void Sign(string caption, Transform parent, Vector3 position, float size, float width)
-        {
-            var label = Group(caption, parent, position);
-            label.localRotation = Quaternion.Euler(0, 90f, 0);
-            var ink = label.gameObject.AddComponent<TextMesh>();
-            ink.font = CardboardTypography.DefaultFont;
-            ink.fontSize = 40;
-            ink.text = caption;
-            ink.anchor = TextAnchor.MiddleCenter;
-            ink.alignment = TextAlignment.Center;
-            ink.color = Ink;
-            ink.characterSize = size;
-            var renderer = label.GetComponent<MeshRenderer>();
-            renderer.sharedMaterial = ink.font.material;
-            renderer.shadowCastingMode = ShadowCastingMode.Off;
-            float measuredWidth = renderer.localBounds.size.x;
-            if (measuredWidth > width) ink.characterSize *= width / measuredWidth;
         }
     }
 }

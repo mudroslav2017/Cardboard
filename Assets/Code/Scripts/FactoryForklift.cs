@@ -258,7 +258,12 @@ namespace Cardboard
 
         void TryPickUp()
         {
-            var pallet = job.PickupPallet;
+            TryPickUp(job.PickupPallet);
+            if (!carried) TryPickUp(job.AssemblyPallet);
+        }
+
+        void TryPickUp(FactoryCraneLoad pallet)
+        {
             if (!pallet || !pallet.ForkliftBounds || pallet.OnForklift) return;
             var deck = pallet.Body;
             var forward = body.rotation * Vector3.forward;
