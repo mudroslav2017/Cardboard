@@ -60,7 +60,10 @@ namespace Cardboard
             if ((crane && (factory.MultiplayerPrototype ? factory.CoopLocalCrane : crane.HoldsPlayer)) ||
                 (production && production.HoldsPlayer && (!factory.MultiplayerPrototype || factory.CoopLocalProduction)))
             { velocity = Vector3.zero; speed = jumpHeight = jumpVelocity = 0f; return; }
-            bool hallPhysics = crane && !InSewer && crane.InHall(transform.position);
+            var diners = factory && factory.lunch ? factory.lunch.diners : null;
+            bool galleryDiner = !isPlayer && diners && diners.UsesGalleryRoutes && diners.Guides(this);
+            var walkingCrane = galleryDiner ? factory.craneJob : crane;
+            bool hallPhysics = walkingCrane && !InSewer && walkingCrane.InHall(transform.position);
             if(factory && factory.intro && factory.intro.ControlsWorker(this))return;
             if(factory && factory.captureSequence && factory.captureSequence.ControlsWorkers && !isPlayer) return;
             bool solo = factory && !factory.MultiplayerPrototype;
@@ -83,10 +86,9 @@ namespace Cardboard
                     soaked.ApplyWetGravity(dt);
                 return;
             }
-            if(factory && (factory.Ended || (isPlayer && factory.PlayerBlocked)))
+            if(factory && (factory.Ended || (isPlayer && (factory.PlayerBlocked || factory.RatActionActive))))
             { velocity=Vector3.zero;speed=0;Pose(cycle,0);return; }
             bool chasing=factory && factory.State==FactoryState.Chased;
-            var diners=factory && factory.lunch?factory.lunch.diners:null;
             bool lunchGuided=!isPlayer && !chasing && diners && diners.Guides(this);
             if(lunchGuided && diners.IsEating(this))
             {velocity=Vector3.zero;speed=0;diners.PoseDiner(this);return;}
@@ -135,6 +137,7 @@ namespace Cardboard
                 {
                     target=factory.WorkerTarget(this,out float factorySpeed);
                     var direction=target-transform.position;
+                    if (galleryDiner) direction.y=0f;
                     wish=Vector3.ClampMagnitude(direction*(lunchGuided?4:1),1)*factorySpeed;
                 }
                 if (CardboardWorld.Instance)
@@ -142,9 +145,12 @@ namespace Cardboard
                 {
                     if (!other || other==this) continue;
                     if(chasing && other.isPlayer) continue;
-                    Vector3 separation=transform.position-other.transform.position; separation.y=0;
-                    float distance=separation.magnitude, space=other.isPlayer?1.5f:(lunchGuided ? .8f : 1);
-                    if (distance<space && distance>.001f) wish+=separation/distance*(space-distance)*4;
+                    Vector3 separation=transform.position-other.transform.position;
+                    if(galleryDiner && Mathf.Abs(separation.y)>.7f)continue;
+                    separation.y=0;
+                    float distance=separation.magnitude, space=other.isPlayer?1.5f:(galleryDiner ? .67f : lunchGuided ? .8f : 1);
+                    float separationForce=galleryDiner && !other.isPlayer ? 1f : 4f;
+                    if (distance<space && distance>.001f) wish+=separation/distance*(space-distance)*separationForce;
                 }
                 if(IsResting && !chasing && !lunchGuided) wish=Vector3.zero;
             }
@@ -173,7 +179,7 @@ namespace Cardboard
                 float west=inCanteen?CardboardFactoryWorld.CanteenWest:CardboardFactoryWorld.WorkshopWest;
                 float east=inCanteen?CardboardFactoryWorld.CanteenEast:CardboardFactoryWorld.WorkshopEast;
                 if(isPlayer && factory.intro && position.z> -3.45f && position.z< -.55f && (position.x>east-.8f || factory.exitDoor.IsOpen))east+=15;
-                if (crane && (hallPhysics || crane.CanWalkThrough(position))) west = crane.WestLimit;
+                if (walkingCrane && (hallPhysics || walkingCrane.CanWalkThrough(position))) west = walkingCrane.WestLimit;
                 position.x=Mathf.Clamp(position.x,west+.4f,east-.4f);
                 if (!hallPhysics)
                     position.z=Mathf.Clamp(position.z,CardboardFactoryWorld.CanteenSouth+.4f,CardboardFactoryWorld.WorkshopNorth-.4f);
@@ -188,7 +194,7 @@ namespace Cardboard
                 if (hallPhysics)
                 {
                     MoveWithGravity(position - transform.position, dt);
-                    if (transform.position.y < -2f) PlaceAtWorkAnchor(crane.RecoveryPoint, true);
+                    if (transform.position.y < -2f) PlaceAtWorkAnchor(walkingCrane.RecoveryPoint, true);
                 }
                 else characterController.Move(position - transform.position);
                 position = transform.position;

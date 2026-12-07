@@ -16,6 +16,9 @@ namespace Cardboard
         public Renderer burnerLamp;
         public ParticleSystem scorchSmoke;
         public GameObject traySoup, trayDust;
+        public GameObject ratCrateContents;
+        Transform[] crateRats;
+        internal Transform RatCrate => ratCrateContents ? ratCrateContents.transform.parent : null;
         public Mesh ratModel, potatoModel;
         public Material[] ratMaterials, potatoMaterials;
         public Material potatoPaper;
@@ -83,7 +86,7 @@ namespace Cardboard
         internal bool CoopPeelerPressed => peelerPressed;
         internal void ApplyCoopCounters(FactoryCoopKitchenState state)
         {
-            RatStock = state.Stock;
+            SetRatStock(state.Stock);
             Portions = state.Portions;
             RatInPot = state.RatMass;
             PotatoInPot = state.PotatoMass;
@@ -173,7 +176,8 @@ namespace Cardboard
         {
             foreach (var piece in pieces) if (piece) RemoveObject(piece);
             pieces.Clear();
-            RatStock = Portions = 0;
+            SetRatStock(0);
+            Portions = 0;
             RatInPot = PotatoInPot = 0;
             burner = soupBurnerLit = false;
             boil = hintUntil = 0;
@@ -193,8 +197,56 @@ namespace Cardboard
 
         public void ReceiveRats(int count)
         {
-            RatStock += count;
-            ShowHint("BASKET IN. TAKE A RAT AT THE PREP BENCH.");
+            SetRatStock(RatStock + count);
+            ShowHint("CRATE STOCKED. TAKE A RAT TO START COOKING.");
+        }
+
+        void SetRatStock(int count)
+        {
+            RatStock = count;
+            ShowCrateRats(count);
+        }
+
+        internal Transform CrateRat(int index)
+        {
+            PrepareCrateRats();
+            return crateRats[index];
+        }
+
+        internal void ShowCrateRats(int count)
+        {
+            if (!ratCrateContents) return;
+            if (crateRats == null && count == 0)
+            {
+                ratCrateContents.SetActive(false);
+                return;
+            }
+            PrepareCrateRats();
+            for (int i = 0; i < crateRats.Length; i++)
+                crateRats[i].gameObject.SetActive(i < count);
+        }
+
+        void PrepareCrateRats()
+        {
+            if (crateRats != null) return;
+            var template = ratCrateContents.transform;
+            var scale = template.localScale * .75f;
+            var rotation = template.localRotation;
+            var modelOffset = (template.localPosition - Vector3.up * .081f) * .75f;
+            crateRats = new Transform[FactoryRatHunt.Quota];
+            for (int i = 0; i < crateRats.Length; i++)
+                crateRats[i] = i == 0 ? template : Instantiate(ratCrateContents, RatCrate, false).transform;
+            for (int i = 0; i < crateRats.Length; i++)
+            {
+                int lane = i / 2 - 2;
+                bool rear = i % 2 != 0;
+                var heading = Quaternion.Euler(0, (rear ? 180 : 0) + lane * 3f, 0);
+                var floor = new Vector3(lane * .09f, .075f, rear ? -.136f : .136f);
+                var rat = crateRats[i];
+                rat.SetLocalPositionAndRotation(floor + heading * modelOffset, heading * rotation);
+                rat.localScale = scale;
+                rat.gameObject.SetActive(false);
+            }
         }
 
 #if UNITY_EDITOR
@@ -208,14 +260,12 @@ namespace Cardboard
             var ladleHandle = ladleRest.Find("Wood ladle grip");
             var spatulaModel = AssembleUtensil("Frying spatula", spatulaHead, spatulaHandle);
             var ladleModel = AssembleUtensil("Soup ladle", ladleCup, ladleHandle);
-            var sleeve = System.Array.Find(handles, control => control.action == KitchenAction.Prep)
-                .GetComponentInChildren<Renderer>().sharedMaterial;
             kitchenKnife = FactoryKitchenUtensil.Create(this, FactoryKitchenUtensil.Kind.Knife, knife,
-                new Vector3(0, .036f, -.003f), new Vector3(.017f, .061f, .635f), Vector3.zero, potatoPaper, sleeve);
+                new Vector3(0, .036f, -.003f), new Vector3(.017f, .061f, .635f), Vector3.zero);
             spatula = FactoryKitchenUtensil.Create(this, FactoryKitchenUtensil.Kind.Spatula, spatulaModel,
-                new Vector3(0, 0, .14f), new Vector3(.119f, .012f, .126f), Vector3.forward * .14f, potatoPaper, sleeve);
+                new Vector3(0, 0, .14f), new Vector3(.119f, .012f, .126f), Vector3.forward * .14f);
             ladle = FactoryKitchenUtensil.Create(this, FactoryKitchenUtensil.Kind.Ladle, ladleModel,
-                new Vector3(0, -.022f, .14f), new Vector3(.16f, .04f, .16f), Vector3.forward * .14f, potatoPaper, sleeve);
+                new Vector3(0, -.022f, .14f), new Vector3(.16f, .04f, .16f), Vector3.forward * .14f);
             foreach (var shape in pan.GetComponentsInChildren<Collider>()) shape.contactOffset = .0015f;
             foreach (var shape in board.GetComponentsInChildren<Collider>()) shape.contactOffset = .0015f;
             if (knifeDashes != null)
@@ -304,7 +354,10 @@ namespace Cardboard
         {
             switch (action)
             {
-                case KitchenAction.Rat: return RatStock > 0 ? "E - LAY OUT RAT  /  " + RatStock + " IN STOCK" : "WAITING FOR THE DIVER'S BASKET";
+                case KitchenAction.Rat:
+                    if (game.ratHunt && game.ratHunt.Pouring) return "EMPTYING BASKET";
+                    if (game.ratHunt && game.ratHunt.CanDeliver) return "E - EMPTY BASKET INTO CRATE";
+                    return RatStock > 0 ? "E - TAKE A RAT  /  " + RatStock + " IN STOCK" : "WAITING FOR THE DIVER'S BASKET";
                 case KitchenAction.Potato: return "E - TAKE A POTATO";
                 case KitchenAction.Knife: return "E - GRIP KNIFE";
                 case KitchenAction.Board: return HeldFood ? BoardFoodPrompt : "E - PICK UP CHOPPING BOARD";
@@ -338,8 +391,9 @@ namespace Cardboard
             if (!Active || game.HasPart || game.HandsBusy && !AcceptsHeld(action)) return false;
             switch (action)
             {
-                case KitchenAction.Rat: return LoadRat();
-                case KitchenAction.Potato: return TakePotato();
+                case KitchenAction.Rat:
+                    return (!game.MultiplayerPrototype && game.ratHunt && game.ratHunt.Deliver()) || TakeIngredient(true);
+                case KitchenAction.Potato: return TakeIngredient(false);
                 case KitchenAction.Knife: return kitchenKnife.Take(game);
                 case KitchenAction.Board:
                     if (HeldFood) return LayHeldOnBoard();
@@ -388,32 +442,22 @@ namespace Cardboard
             return true;
         }
 
-        bool LoadRat()
+        bool TakeIngredient(bool rat)
         {
-            if (RatStock == 0) return ShowHint("THE DIVER NEEDS TO DELIVER A FULL BASKET.");
-            if (!board.ReadyAtStation) return ShowHint("SET THE CHOPPING BOARD DOWN NEAR THE PREP BENCH.");
-            if (pieces.Exists(piece => AvailableOn(board, piece))) return ShowHint("CLEAR THE CHOPPING BOARD FIRST.");
-            RatStock--;
-            var cuttingBoard = board.transform;
-            var position = cuttingBoard.TransformPoint(Vector3.up * (.034f - cuttableRat.bounds.min.y));
-            SpawnPiece(true, cuttableRat, ratMaterials, 1, position, cuttingBoard.rotation, null);
-            ShowHint("PICK UP THE KNIFE.");
-            return true;
-        }
-
-        bool TakePotato()
-        {
+            if (rat && game.ratHunt && game.ratHunt.Pouring) return false;
+            if (rat && RatStock == 0) return ShowHint("THE DIVER NEEDS TO DELIVER A FULL BASKET.");
             var eyes = game.ActionLens;
             if (!eyes) return false;
-            var potato = SpawnPiece(false, cuttablePotato, potatoMaterials, 1,
+            var ingredient = SpawnPiece(rat, rat ? cuttableRat : cuttablePotato, rat ? ratMaterials : potatoMaterials, 1,
                 eyes.position + eyes.forward * .68f - Vector3.up * .18f, Quaternion.identity, null);
-            if (potato.Prop.Take(game))
+            if (ingredient.Prop.Take(game))
             {
-                ShowHint("PUT THE POTATO ON THE CHOPPING BOARD TO PEEL IT.");
+                if (rat) SetRatStock(RatStock - 1);
+                ShowHint(rat ? "PUT THE RAT ON THE CHOPPING BOARD." : "PUT THE POTATO ON THE BOARD TO PEEL IT.");
                 return true;
             }
-            pieces.Remove(potato);
-            RemoveObject(potato);
+            pieces.Remove(ingredient);
+            RemoveObject(ingredient);
             return false;
         }
 
@@ -434,6 +478,7 @@ namespace Cardboard
             DropHeld(cuttingBoard.TransformPoint(Vector3.up * (.045f - food.Model.bounds.min.y)));
             body.rotation = cuttingBoard.rotation;
             body.transform.rotation = cuttingBoard.rotation;
+            if (food.Rat && !food.Sliced) ShowHint("PICK UP THE KNIFE.");
             return true;
         }
 

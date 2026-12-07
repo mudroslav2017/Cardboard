@@ -14,6 +14,7 @@ namespace Cardboard
         public bool homeStored;
         public Rigidbody Body {get;private set;}
         public bool IsHeld {get;internal set;}
+        internal bool Packed { get; set; }
         public bool ThrowArmed => Time.time<throwUntil;
         readonly HashSet<CardboardRunner> hitWorkers=new HashSet<CardboardRunner>();
         Collider[] shapes,playerShapes;
@@ -48,7 +49,7 @@ namespace Cardboard
         }
         public bool Take(CardboardFactoryGame game)
         {
-            if(!game || game.HandsBusy || game.HasPart || (!game.MultiplayerPrototype && game.PlayerBlocked) ||
+            if(Packed || !game || game.HandsBusy || game.HasPart || (!game.MultiplayerPrototype && game.PlayerBlocked) ||
                 game.CaptureActive || game.Ended)return false;
             if(workbenchPart)
             {game.ReceiveWorkbenchPart(recipe, transform);gameObject.SetActive(false);Destroy(gameObject);return true;}

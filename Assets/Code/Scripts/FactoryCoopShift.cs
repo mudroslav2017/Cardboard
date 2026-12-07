@@ -156,6 +156,14 @@ namespace Cardboard
             StepKitchen();
             if (game.ratHunt)
             {
+                int owner = game.ratHunt.Pickup.Owner;
+                if (owner != 0)
+                {
+                    var catcher = Player(owner);
+                    game.ratHunt.AdvancePickup(dt, catcher.Active && Underground(catcher) &&
+                        game.State == FactoryState.Working && !game.CaptureActive);
+                }
+                game.ratHunt.AdvancePour(dt, game.State == FactoryState.Working && !game.CaptureActive);
                 var underground = players.FirstOrDefault(actor => actor.Active && Underground(actor));
                 if (underground != null) game.ratHunt.TickCoop(dt, underground.Position);
             }
@@ -200,7 +208,8 @@ namespace Cardboard
                 return;
             }
             var actor = Player(role);
-            if (game.State != FactoryState.Working || game.EndingBusy || actor.Hand.Dipping) return;
+            if (game.State != FactoryState.Working || game.EndingBusy || actor.Hand.Dipping ||
+                game.ratHunt && (game.ratHunt.Pickup.Owner == role || game.ratHunt.Pour.Owner == role)) return;
             if (role == kitchenOwner)
             {
                 if (command.Action == FactoryCoopAction.KitchenInput &&
@@ -257,12 +266,12 @@ namespace Cardboard
                     break;
                 case FactoryCoopAction.Interact:
                 case FactoryCoopAction.WheelStart:
-                    Interact(role, actor, Target(aim), command.Action == FactoryCoopAction.WheelStart);
+                    Interact(role, actor, Target(aim), aim, command.Action == FactoryCoopAction.WheelStart);
                     break;
             }
         }
 
-        void Interact(int role, FactoryCoopPlayer actor, FactoryInteractable target, bool grabWheel)
+        void Interact(int role, FactoryCoopPlayer actor, FactoryInteractable target, Ray aim, bool grabWheel)
         {
             if (!grabWheel && actor.Prop > 0 && props[actor.Prop - 1].instructionSheet)
             {
@@ -304,6 +313,10 @@ namespace Cardboard
                         UseProduction(role, actor, target);
                     break;
                 case FactoryAction.Kitchen:
+                    if (!Underground(actor) && !HandsBusy(actor) && game.ratHunt &&
+                        target.TryGetComponent(out FactoryKitchenControl kitchenControl) &&
+                        kitchenControl.action == KitchenAction.Rat && game.ratHunt.DeliverCoop(role, aim))
+                        break;
                     UseKitchen(role, actor, target);
                     break;
                 case FactoryAction.SewerAccess:
@@ -318,11 +331,11 @@ namespace Cardboard
                     }
                     break;
                 case FactoryAction.RatFood:
-                    if (!HandsBusy(actor) && game.ratHunt && target.TryGetComponent(out FactoryRatTarget rat))
-                        game.ratHunt.TryCollectCoop(rat, Underground(actor));
+                    if (!HandsBusy(actor) && Underground(actor) && game.ratHunt && target.TryGetComponent(out FactoryRatTarget rat))
+                        game.ratHunt.TryCollectCoop(rat, role);
                     break;
                 case FactoryAction.RatDelivery:
-                    if (!Underground(actor) && game.ratHunt) game.ratHunt.DeliverCoop();
+                    if (!HandsBusy(actor) && !Underground(actor) && game.ratHunt) game.ratHunt.DeliverCoop(role, aim);
                     break;
                 case FactoryAction.Door:
                     var door = target.GetComponentInParent<FactoryDoor>();
@@ -362,6 +375,7 @@ namespace Cardboard
         {
             var actor = Player(role);
             actor.Active = false;
+            if (game.ratHunt && game.ratHunt.Pickup.Owner == role) game.ratHunt.CancelPickup();
             ReleaseWheel(role);
             if (craneOwner == role)
             {
@@ -537,6 +551,8 @@ namespace Cardboard
                 world.RatsCaught = game.ratHunt.Food;
                 world.RatStrikes = game.ratHunt.Strikes;
                 world.RatsDelivered = game.ratHunt.Delivered;
+                world.RatPickup = game.ratHunt.Pickup;
+                world.RatPour = game.ratHunt.Pour;
                 for (int i = 0; i < world.Rats.Length; i++) world.Rats[i] = game.ratHunt.targets[i].ReadCoopState();
             }
         }
@@ -578,9 +594,18 @@ namespace Cardboard
             }
             if (game.ratHunt)
             {
+                var pickup = incoming.RatPickup;
+                var pour = incoming.RatPour;
                 if (incoming.Rats?.Length != game.ratHunt.targets.Length || incoming.RatsCaught < 0 ||
-                    incoming.RatsCaught > FactoryRatHunt.Quota) return false;
-                game.ratHunt.ApplyCoopProgress(incoming.RatsCaught, incoming.RatStrikes, incoming.RatsDelivered);
+                    incoming.RatsCaught > FactoryRatHunt.Quota ||
+                    pickup.Target < 0 || pickup.Target > incoming.Rats.Length ||
+                    (pickup.Target != 0 && (pickup.Owner < Host || pickup.Owner > MaximumPlayers ||
+                    pickup.BasketSlot < 0 || pickup.BasketSlot >= FactoryRatHunt.Quota ||
+                    !float.IsFinite(pickup.Elapsed) || pickup.Elapsed < 0 || pickup.Elapsed >= FactoryRatPickupMotion.EndTime)) ||
+                    pour.Owner < 0 || pour.Owner > MaximumPlayers ||
+                    (pour.Owner != 0 && (pickup.Target != 0 || incoming.RatsDelivered || incoming.RatsCaught != FactoryRatHunt.Quota ||
+                    !float.IsFinite(pour.Elapsed) || pour.Elapsed < 0 || pour.Elapsed >= FactoryRatPour.EndTime))) return false;
+                game.ratHunt.ApplyCoopProgress(incoming.RatsCaught, incoming.RatStrikes, incoming.RatsDelivered, pickup, pour);
                 for (int i = 0; i < incoming.Rats.Length; i++) game.ratHunt.targets[i].ApplyCoopState(incoming.Rats[i]);
             }
             WheelOwner = incoming.WheelOwner;

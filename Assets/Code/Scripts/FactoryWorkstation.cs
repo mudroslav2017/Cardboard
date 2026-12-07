@@ -14,7 +14,6 @@ namespace Cardboard
         public Transform feedHandle,pressHandle;
         public Transform FeedMotion => feedHandle?feedHandle:feedLever;
         public Transform PressMotion => pressHandle?pressHandle:pressLever;
-        public FactoryOperatorHand operatorHand;
         public FactoryMachiningVFX machiningEffects;
         public AnimationClip guardClip;
         public BoxCollider guardHit;
@@ -153,7 +152,7 @@ namespace Cardboard
                     Clunk(true);
                 }
                 if (leverTime >= 1)
-                { LeverAnimating = false; LeverTravel = 0; CoopLeverOwner = 0; releasedFrame = Time.frameCount; if (operatorHand) operatorHand.Release(); }
+                { LeverAnimating = false; LeverTravel = 0; CoopLeverOwner = 0; releasedFrame = Time.frameCount; }
             }
             GuardBlend = Mathf.MoveTowards(GuardBlend, GuardClosed ? 1 : 0, dt / .65f);
             pressBlend = Mathf.MoveTowards(pressBlend, PressClosed ? 1 : 0, dt / .55f);
@@ -227,7 +226,6 @@ namespace Cardboard
             activeLever = part; LeverAnimating = true; leverTime = LeverTravel = 0; leverFired = false;
             CoopLeverOwner = player?.Role ?? 0;
             PlayLeverSound(part);
-            if (operatorHand && !Game.MultiplayerPrototype) operatorHand.Attach(part == StationPart.Feed ? feedGrip : pressGrip);
         }
         internal void PlayLeverSound(StationPart part)
         {
@@ -301,7 +299,7 @@ namespace Cardboard
             PoseOrder();
             Refresh();
         }
-        internal void PresentCoopControls(bool localWheel, float wheelOffset, bool localLever, StationPart predictedLever,
+        internal void PresentCoopControls(float wheelOffset, StationPart predictedLever,
             float predictedTime, float sinceSnapshot)
         {
             if (ExecutionControlled) return;
@@ -317,12 +315,6 @@ namespace Cardboard
             float travel = LeverAnimating || predictedTime >= 0 ? -58 * TravelAt(time) : 0;
             FeedMotion.localRotation = feedHome * Quaternion.Euler(lever == StationPart.Feed ? travel : 0, 0, 0);
             PressMotion.localRotation = pressLeverHome * Quaternion.Euler(lever == StationPart.Press ? travel : 0, 0, 0);
-            if (!operatorHand) return;
-            Transform grip = localWheel ? wheelGrip : localLever && time < 1 ?
-                (lever == StationPart.Feed ? feedGrip : pressGrip) : null;
-            if (grip == operatorHand.Grip) return;
-            if (grip) operatorHand.Attach(grip);
-            else operatorHand.Release();
         }
         public bool CanInteract(StationPart part,int number=0) => CanInteract(part, number, null);
         internal bool CanInteract(StationPart part, int number, FactoryCoopPlayer player)
@@ -463,7 +455,6 @@ namespace Cardboard
             Manipulating = true;wheelAttemptFault=false; hasAngle = false; pointer = previousDragPointer = screenPointer; autoTurnRemaining = 0;
             returnToLook = Cursor.lockState == CursorLockMode.Locked;
             Cursor.lockState = CursorLockMode.Locked; FactoryVolumeCursor.SetSystemVisible(false);
-            if (operatorHand) operatorHand.Attach(wheelGrip);
             DragWheel(pointer); return true;
         }
         internal bool BeginCoopWheel()
@@ -492,7 +483,6 @@ namespace Cardboard
             bool wasManipulating = Manipulating;
             Manipulating = LeverAnimating = false; LeverTravel = 0; autoTurnRemaining = 0; hasAngle = false;
             CoopLeverOwner = 0;
-            if (operatorHand) operatorHand.Release();
             if (!wasManipulating || (Game && Game.MultiplayerPrototype)) return;
             releasedFrame = Time.frameCount;
             bool lockLook = capture && returnToLook;
@@ -544,7 +534,6 @@ namespace Cardboard
             for (int i = 0; i < pressureLamps.Length; i++) pressureLamps[i].sharedMaterial = Pressure >= (i + 1) * .25f ? lampOn : lampOff;
             progressFill.localScale = new Vector3(Mathf.Max(.001f, 1.1f * CutProgress), .05f, .025f);
             progressFill.localPosition = progressOrigin + progressFill.localRotation*Vector3.right * (1.1f * (CutProgress - 1) * .5f);
-            if (operatorHand) operatorHand.SyncPose();
         }
         void OnApplicationFocus(bool focused) { if (!focused && Manipulating && (!Game || !Game.MultiplayerPrototype)) EndGrip(false); }
         void PoseGuard()

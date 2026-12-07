@@ -9,7 +9,7 @@ using static Cardboard.CardboardArt;
 
 namespace Cardboard.Editor
 {
-    public static class FactoryKitchenInstaller
+    public static partial class FactoryKitchenInstaller
     {
         const string ScenePath = "Assets/Scenes/FactoryShift.unity";
         const string TableTextures = "Assets/Game_Assets/Cardboard/Table/Texture/";
@@ -59,11 +59,14 @@ namespace Cardboard.Editor
             var rat = Button(root, kitchen, KitchenAction.Rat, "Rat stock", new Vector3(-2.07f, 1.014f, -.06f),
                 new Vector3(.60f, .12f, .65f), grain);
             CrateRim(rat, .60f, .65f, grain, trim);
+            GripVolume(rat, new Vector3(0, .155f, 0), new Vector3(.65f, .39f, .69f));
             var ratSource = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Game_Assets/Cardboard/Sewer/RatHunt/Ratv2.fbx");
             var crateRat = (GameObject)PrefabUtility.InstantiatePrefab(ratSource, rat);
             kitchen.ratModel = BakeRat(crateRat, cutEdge, out var ratMaterials);
             kitchen.ratMaterials = ratMaterials;
             FitProp(crateRat, rat.TransformPoint(new Vector3(0, .081f, 0)), .315f);
+            kitchen.ratCrateContents = crateRat;
+            crateRat.SetActive(false);
             kitchen.potatoModel = BuildPotatoMesh();
             kitchen.potatoMaterials = Enumerable.Repeat(peel, kitchen.potatoModel.subMeshCount).ToArray();
             kitchen.potatoMaterials[kitchen.potatoMaterials.Length - 1] = cutEdge;
@@ -173,6 +176,7 @@ namespace Cardboard.Editor
             light.type = LightType.Point; light.range = 4.7f; light.intensity = 3.1f; light.color = Hex("FFE2BB");
             SpaceWorkAreas(kitchen);
             FactoryWorkshopAuthoring.BakeKitchen(kitchen);
+            MoveToStaffGallery(kitchen);
             EditorSceneManager.MarkSceneDirty(game.gameObject.scene);
         }
 

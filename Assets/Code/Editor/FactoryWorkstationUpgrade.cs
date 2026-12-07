@@ -126,8 +126,7 @@ namespace Cardboard.Editor
         }
         public static bool NeedsCollision(MeshRenderer renderer)
         {
-            if(renderer.GetComponent<TextMesh>() || !renderer.GetComponent<MeshFilter>() ||
-                renderer.GetComponentInParent<FactoryOperatorHand>())return false;
+            if(renderer.GetComponent<TextMesh>() || !renderer.GetComponent<MeshFilter>())return false;
             return renderer.name!="Finishing liquid";
         }
         static void Collisions(FactoryWorkstation station)

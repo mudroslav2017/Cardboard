@@ -71,7 +71,7 @@ namespace Cardboard.Editor
                 var camera=Camera.main;camera.GetComponent<CardboardCamera>().enabled=false;
                 var marker=camera.GetComponent<CardboardMarker>();var hand=camera.GetComponent<CardboardMarkerHand>();
                 marker.SetDrawingMode(true,false);marker.TracePointer(new Vector2(Screen.width*.52f,Screen.height*.5f),false);hand.RefreshPose(1);
-                Check(hand.Visible && hand.Palm.gameObject.activeInHierarchy,"Drawing mode displays the marker and palm");
+                Check(hand.Visible,"Drawing mode displays the marker");
                 Check((camera.cullingMask & (1<<CardboardMarkerHand.HandLayer))!=0 && (!hand.viewCamera || !hand.viewCamera.enabled),"Hand is rendered by the base camera without the additional camera");
                 Check(hand.paperTemplate.shader.name==CardboardMarkerHand.ShaderName && hand.paperTemplate.shader.isSupported && AssetDatabase.Contains(hand.paperTemplate),"Supported dedicated hand shader is referenced by a serialized material for the build");
                 Check(hand.Tip.GetComponentsInChildren<Renderer>().All(r=>r.sharedMaterial.shader.name==CardboardMarkerHand.ShaderName && r.sharedMaterial.GetFloat("_Cull")==2 && r.sharedMaterial.renderQueue==3100),"Every hand primitive uses outward faces and the late first-person rendering pass");

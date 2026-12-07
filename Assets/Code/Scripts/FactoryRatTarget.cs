@@ -21,9 +21,11 @@ namespace Cardboard
         public Route[] roamRoutes;
 
         bool? replicatedAvailability;
-        public bool Available => replicatedAvailability ?? (gameObject.activeSelf && (food != FactoryRatFood.LiveRat ||
+        internal bool Reserved { get; set; }
+        internal Transform VisualRoot => ratModel ? ratModel : transform;
+        public bool Available => !Reserved && (replicatedAvailability ?? (gameObject.activeSelf && (food != FactoryRatFood.LiveRat ||
             (motion == Motion.Roaming && (waypointIndex > 1 || ClearOfMouth)) ||
-            (motion == Motion.Returning && (waypointIndex > 0 || waypointIndex == 0 && ClearOfMouth))));
+            (motion == Motion.Returning && (waypointIndex > 0 || waypointIndex == 0 && ClearOfMouth)))));
         bool ClearOfMouth => Vector3.Dot(transform.position - mouth, mouth - den) > .08f;
         Motion motion;
         float wait, gait, distanceToPause;
@@ -33,6 +35,7 @@ namespace Cardboard
 
         public void ResetTarget()
         {
+            Reserved = false;
             replicatedAvailability = null;
             if (food == FactoryRatFood.LiveRat)
             {
@@ -57,6 +60,7 @@ namespace Cardboard
 
         public void Remove()
         {
+            if (Reserved) return;
             if (food == FactoryRatFood.LiveRat) Hide(5f + firstEmergence);
             else gameObject.SetActive(false);
         }
@@ -76,7 +80,7 @@ namespace Cardboard
 
         public void Tick(float dt, Vector3 player)
         {
-            if (food != FactoryRatFood.LiveRat) return;
+            if (Reserved || food != FactoryRatFood.LiveRat) return;
             if (motion == Motion.Hidden)
             {
                 if ((player - mouth).sqrMagnitude > 32 * 32 || (wait -= dt) > 0) return;

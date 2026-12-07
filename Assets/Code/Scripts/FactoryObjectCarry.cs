@@ -171,21 +171,27 @@ namespace Cardboard
                 TargetRotation=heading*Quaternion.Euler(kitchenTool.CarryPitch,0,0);
             }
             TargetPosition=utensilHeld?center:center-TargetRotation*localCenter;
-            Vector3 wish=Vector3.ClampMagnitude((TargetPosition-body.position)*(utensilHeld?22f:13f),12);
-            Vector3 acceleration=Vector3.ClampMagnitude((wish-body.linearVelocity)*(utensilHeld?22f:13f),utensilHeld?155:95);
-            body.AddForce(acceleration,ForceMode.Acceleration);
-            var delta=TargetRotation*Quaternion.Inverse(body.rotation);
-            if(delta.w<0)delta=new Quaternion(-delta.x,-delta.y,-delta.z,-delta.w);
-            delta.ToAngleAxis(out float angle,out Vector3 axis);
-            if(axis.sqrMagnitude>.001f)
-            {
-                bool steadyUtensil=utensilHeld && utensil.Tool!=FactoryKitchenUtensil.Kind.Knife;
-                float angularFollow=steadyUtensil?24f:11f;
-                Vector3 angularWish=axis*(Mathf.DeltaAngle(0,angle)*Mathf.Deg2Rad*angularFollow);
-                body.AddTorque(Vector3.ClampMagnitude((angularWish-body.angularVelocity)*angularFollow,steadyUtensil?330f:100f),ForceMode.Acceleration);
-            }
+            body.AddForce(GripAcceleration(TargetPosition-body.position,body.linearVelocity,utensilHeld),ForceMode.Acceleration);
+            bool steadyUtensil=utensilHeld && utensil.Tool!=FactoryKitchenUtensil.Kind.Knife;
+            body.AddTorque(GripTorque(TargetRotation,body.rotation,body.angularVelocity,steadyUtensil),ForceMode.Acceleration);
             // A blocked object stays against the wall; walking away releases the grip.
             if(Vector3.Distance(body.worldCenterOfMass,lens.position)>3.6f)Release(false);
+        }
+        internal static Vector3 GripAcceleration(Vector3 error,Vector3 velocity,bool utensil=false)
+        {
+            float follow=utensil?22f:13f;
+            Vector3 wish=Vector3.ClampMagnitude(error*follow,12);
+            return Vector3.ClampMagnitude((wish-velocity)*follow,utensil?155:95);
+        }
+        internal static Vector3 GripTorque(Quaternion goal,Quaternion rotation,Vector3 velocity,bool steadyUtensil=false)
+        {
+            var delta=goal*Quaternion.Inverse(rotation);
+            if(delta.w<0)delta=new Quaternion(-delta.x,-delta.y,-delta.z,-delta.w);
+            delta.ToAngleAxis(out float angle,out Vector3 axis);
+            if(axis.sqrMagnitude<=.001f)return Vector3.zero;
+            float follow=steadyUtensil?24f:11f;
+            Vector3 wish=axis*(Mathf.DeltaAngle(0,angle)*Mathf.Deg2Rad*follow);
+            return Vector3.ClampMagnitude((wish-velocity)*follow,steadyUtensil?330f:100f);
         }
         public void Release(bool thrown)
         {
@@ -212,6 +218,29 @@ namespace Cardboard
             ReleaseWaterTool();
             EndStaplerGrip();
             if(Held){Held.IsHeld=false;Held=null;}
+        }
+        internal FactoryItemInventory.Item ItemForInventory()
+        {
+            if (Held)
+            {
+                var prop = Held;
+                return new FactoryItemInventory.Item(prop.transform, () => Release(false), () =>
+                {
+                    if (prop.TryGetComponent(out FactoryKitchenUtensil utensil)) utensil.Take(game);
+                    else Take(prop);
+                });
+            }
+            if (HeldLauncher)
+            {
+                var launcher = HeldLauncher;
+                return new FactoryItemInventory.Item(launcher.transform, ReleaseLauncher, () => TakeLauncher(launcher));
+            }
+            if (HeldWaterTool)
+            {
+                var tool = HeldWaterTool;
+                return new FactoryItemInventory.Item(tool.transform, ReleaseWaterTool, () => TakeWaterTool(tool));
+            }
+            return default;
         }
         void ReleaseLauncher()
         {

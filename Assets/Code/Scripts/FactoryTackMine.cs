@@ -86,7 +86,7 @@ namespace Cardboard
 
         internal void Grip()
         {
-            Body.linearVelocity = Body.angularVelocity = Vector3.zero;
+            if (!Body.isKinematic) Body.linearVelocity = Body.angularVelocity = Vector3.zero;
             Body.collisionDetectionMode = CollisionDetectionMode.Discrete;
             Body.interpolation = RigidbodyInterpolation.None;
             Body.isKinematic = true;

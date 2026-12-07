@@ -109,7 +109,7 @@ namespace Cardboard
 
             if (!Playing) return;
             var keyboard = Keyboard.current;
-            bool active = !paused && Application.isFocused && (IsHost || receivedFrame);
+            bool active = !paused && !game.RatActionActive && Application.isFocused && (IsHost || receivedFrame);
             game.SetCoopPresentation(active && !game.PlayerBlocked ? shift.Target(LocalFrame().Aim) : null,
                 active && keyboard != null && keyboard.cKey.isPressed && !CardboardMarker.DrawingMode && !game.PlayerBlocked);
             if (IsHost)
@@ -143,7 +143,7 @@ namespace Cardboard
 
         void HandleInput(Keyboard keyboard, Mouse mouse)
         {
-            bool unavailable = game.Ended || shift.Local.Hand.Dipping || CardboardMarker.DrawingMode || LocalPullingLever;
+            bool unavailable = game.Ended || game.RatActionActive || shift.Local.Hand.Dipping || CardboardMarker.DrawingMode || LocalPullingLever;
             if (draggingWheel && (unavailable || mouse == null || !mouse.leftButton.isPressed))
                 StopWheel();
             if (unavailable || Cursor.lockState != CursorLockMode.Locked) return;
@@ -304,8 +304,8 @@ namespace Cardboard
             PoseWorkers();
             shift.ShowParts(game.mainMenu.lens, puppets);
             float now = Time.unscaledTime;
-            station.PresentCoopControls(!paused && draggingWheel, unconfirmedWheel + pendingWheel,
-                !paused && LocalPullingLever, predictedLever, PredictedLeverTravel(now),
+            station.PresentCoopControls(unconfirmedWheel + pendingWheel,
+                predictedLever, PredictedLeverTravel(now),
                 IsHost ? 0 : Mathf.Clamp(now - lastSnapshotTime, 0, .15f));
             if (!IsHost && shift.LocalPeels)
                 shift.PresentPeeler(unconfirmedPeeler + pendingPeeler, !paused && Mouse.current?.leftButton.isPressed == true);

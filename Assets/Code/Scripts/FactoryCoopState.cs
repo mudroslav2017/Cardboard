@@ -130,6 +130,22 @@ namespace Cardboard
     }
 
     [Serializable]
+    internal struct FactoryCoopRatPickup
+    {
+        public int Owner, Target, BasketSlot;
+        public float Elapsed;
+        public FactoryCoopPose Source;
+    }
+
+    [Serializable]
+    internal struct FactoryCoopRatPour
+    {
+        public int Owner;
+        public float Elapsed;
+        public FactoryCoopPose Source;
+    }
+
+    [Serializable]
     internal struct FactoryCoopObjectPose
     {
         public Vector3 Position, Scale;
@@ -239,6 +255,8 @@ namespace Cardboard
         public int RatsCaught, RatStrikes;
         public bool RatsDelivered;
         public FactoryCoopRat[] Rats;
+        public FactoryCoopRatPickup RatPickup;
+        public FactoryCoopRatPour RatPour;
         public FactoryCoopCraneState Crane;
         public FactoryCoopProductionState Production;
         public FactoryCoopKitchenState Kitchen;

@@ -41,7 +41,7 @@ namespace Cardboard.Editor
             }
             var fixedFeed=Base(station.feedLever,station.feedHandle);var feedMatrix=fixedFeed.transform.localToWorldMatrix;float feedHeight=station.feedGrip.position.y;
             Check(station.Operate(StationPart.Feed),"Feed lever accepts a normal stroke");station.Tick(.175f);
-            Check(Same(feedMatrix,fixedFeed.transform.localToWorldMatrix) && station.feedGrip.position.y<feedHeight-.05f && station.operatorHand.Grip==station.feedGrip,"Actual feed stroke moves the circled rod, ball and hand without moving its base");
+            Check(Same(feedMatrix,fixedFeed.transform.localToWorldMatrix) && station.feedGrip.position.y<feedHeight-.05f,"Actual feed stroke moves the circled rod and ball without moving its base");
             camera.transform.position=fixedFeed.GetComponent<Renderer>().bounds.center-station.transform.forward*1.4f+Vector3.up*.5f;
             camera.transform.rotation=Quaternion.LookRotation(station.feedGrip.position-camera.transform.position);at=Time.time;
         }

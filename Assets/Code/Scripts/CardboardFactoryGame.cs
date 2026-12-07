@@ -49,6 +49,7 @@ namespace Cardboard
             ((lunch && lunch.LocalCarrying) || (production && production.Carrying && (!MultiplayerPrototype || CoopLocalProduction))));
         public bool MenuActive => mainMenu && mainMenu.BlocksGameplay;
         public bool CaptureActive => captureSequence && captureSequence.Active;
+        internal bool RatActionActive => ratHunt && ratHunt.LocalHandling;
         public FactoryWorkstation[] stations;
         public int CurrentOrder {get;private set;}
         public Material[] finishMaterials;
@@ -116,6 +117,7 @@ namespace Cardboard
         float jumpWatch,runSeen,runGrace;
         bool runCharged;
         GameObject carried;
+        [SerializeField] FactoryItemInventory itemInventory;
         FactorySound sound;
         Vector3 pressHome,gateHome;
 
@@ -139,6 +141,7 @@ namespace Cardboard
         }
         public void ResetShift()
         {
+            if (itemInventory) itemInventory.Clear();
             if(R82C4916Item)R82C4916Item.Clear();
             if (CardboardRunner.Player) CardboardRunner.Player.LeaveSewer();
             if(nastyaLeraTrend)nastyaLeraTrend.Stop(false);
@@ -168,7 +171,7 @@ namespace Cardboard
             foreach(var prop in GetComponentsInChildren<FactoryPhysicsProp>(true))
             {
                 if(kitchen && kitchen.OwnsHeld(prop))continue;
-                if(prop.workbenchPart)Destroy(prop.gameObject);else prop.ResetHome();
+                if(prop.workbenchPart){prop.gameObject.SetActive(false);Destroy(prop.gameObject);}else prop.ResetHome();
             }
             foreach(var reaction in GetComponentsInChildren<FactoryWorkerImpact>())
             {
@@ -343,7 +346,7 @@ namespace Cardboard
         static readonly IComparer<RaycastHit> hitOrder=Comparer<RaycastHit>.Create((a,b)=>a.distance.CompareTo(b.distance));
         void UpdateFocus()
         {
-            Focus=null;var cam=Camera.main;if(!cam || PlayerBlocked || CardboardMarker.DrawingMode || (craneJob && craneJob.HoldsPlayer)) return;
+            Focus=null;var cam=Camera.main;if(!cam || PlayerBlocked || RatActionActive || CardboardMarker.DrawingMode || (craneJob && craneJob.HoldsPlayer)) return;
             Focus=TargetForRay(cam.ViewportPointToRay(new Vector3(.5f,.5f)));
         }
         public FactoryInteractable TargetForRay(Ray ray, Collider ignored = null)
@@ -377,9 +380,12 @@ namespace Cardboard
                             return !handsBusy?control.GetComponent<FactoryInteractable>():null;
                     }
                 }
-                var target=hit.collider.GetComponentInParent<FactoryInteractable>();
+                var target = hit.collider.GetComponentInParent<FactoryPalletAssembly>() is { } pallet && pallet.Active
+                    ? pallet.Target
+                    : hit.collider.GetComponentInParent<FactoryInteractable>();
                 if (target && target.action == FactoryAction.RatFood &&
-                    (!ratHunt || !MultiplayerPrototype && !ratHunt.CanGrab || !target.GetComponent<FactoryRatTarget>().Available))
+                    (!ratHunt || !(MultiplayerPrototype ? ratHunt.CanStartPickup : ratHunt.CanGrab) ||
+                    !target.GetComponent<FactoryRatTarget>().Available))
                     continue;
                 if (target && target.action == FactoryAction.RatDelivery && (!ratHunt || !MultiplayerPrototype && !ratHunt.CanDeliver))
                     continue;
@@ -398,6 +404,8 @@ namespace Cardboard
                 if(kitchen && kitchen.KnifeHeld && (!MultiplayerPrototype || CoopLocalKitchen))return "";
                 if(Focus && Focus.TryGetComponent(out FactoryKitchenControl kitchenControl))return kitchenControl.Prompt;
                 if(Focus && Focus.action==FactoryAction.Production && !string.IsNullOrEmpty(Focus.prompt))return Focus.prompt;
+                if (Focus && Focus.action == FactoryAction.PackPallet && !carryingGear &&
+                    Focus.GetComponentInParent<FactoryPalletAssembly>() is { } assembly) return assembly.WaitingPrompt;
                 if(production && production.Carrying && (!MultiplayerPrototype || CoopLocalProduction))return production.HeldPrompt;
                 if (!MultiplayerPrototype && objectCarry && (objectCarry.HeldWaterTool || objectCarry.HeldLauncher)) return objectCarry.Prompt;
                 if(objectCarry && objectCarry.Held && (!MultiplayerPrototype || CoopLocalKitchen))return kitchen && kitchen.OwnsHeld(objectCarry.Held)?kitchen.HeldPrompt(objectCarry.Held):objectCarry.Prompt;
@@ -425,7 +433,7 @@ namespace Cardboard
 
         public void Interact()
         {
-            if(Ended || (craneJob && craneJob.HoldsPlayer))return;
+            if(Ended || RatActionActive || (craneJob && craneJob.HoldsPlayer))return;
             if (!MultiplayerPrototype && objectCarry && objectCarry.HeldWaterTool && objectCarry.HeldWaterTool.CanRefill)
             {
                 objectCarry.HeldWaterTool.Refill();
@@ -440,6 +448,12 @@ namespace Cardboard
                 return;
             }
             if(!Focus)return;
+            if (!MultiplayerPrototype && HasPart && Focus.action == FactoryAction.PackPallet &&
+                Focus.GetComponentInParent<FactoryPalletAssembly>() is { } assembly && assembly.PackFromHand(this))
+            {
+                Focus = null;
+                return;
+            }
             if(HandsBusy && !CanUseWithBusyHands(Focus)) return;
             switch(Focus.action)
             {
@@ -639,21 +653,63 @@ namespace Cardboard
         public void DropPart(){ReleasePart(false);}
         public void ReleasePart(bool thrown)
         {
-            if(!HasPart || !carried || DippingPart)return;
+            if (thrown && HasPart && !MultiplayerPrototype && !PlayerBlocked && !CaptureActive && ActionLens)
+            {
+                var target = TargetForRay(new Ray(ActionLens.position, ActionLens.forward));
+                if (target && target.action == FactoryAction.PackPallet &&
+                    target.GetComponentInParent<FactoryPalletAssembly>() is { } pallet && pallet.TossFromHand(this)) return;
+            }
+            MakeLoosePart(thrown);
+        }
+
+        internal FactoryPhysicsProp MakeLoosePart(bool thrown)
+        {
+            if(!HasPart || !carried || DippingPart)return null;
             HasPart=false;var loose=carried;carried=null;
             var position=loose.transform.position;var rotation=loose.transform.rotation;
             var motion=loose.GetComponent<FactoryHeldGearMotion>();if(motion){motion.enabled=false;Destroy(motion);}
             loose.transform.SetParent(transform,true);loose.transform.SetPositionAndRotation(position,rotation);
-            Bounds bounds=default;bool first=true;
-            foreach(var renderer in loose.GetComponentsInChildren<MeshRenderer>())
-            {if(first){bounds=renderer.bounds;first=false;}else bounds.Encapsulate(renderer.bounds);}
+            var prop = ConfigureLooseGear(loose, HeldRecipe);
+            prop.BeginCarry();
+            prop.Release(thrown ? Camera.main.transform.forward * FactoryObjectCarry.ThrowSpeed(prop.Body.mass) : Vector3.zero, thrown);
+            return prop;
+        }
+
+        internal FactoryPhysicsProp CreateProductionGear(Vector3 position, Quaternion rotation)
+        {
+            var recipe = FactoryRecipe.ForType(3, false);
+            var gear = new GameObject("Finished production gear");
+            gear.transform.SetParent(transform, false);
+            gear.transform.SetPositionAndRotation(position, rotation);
+            gear.transform.localScale = Vector3.one * .24f;
+            FactoryGeometry.GearVisual(gear.transform, recipe, gearMeshes, hubMeshes, gearPaper, gearEdge, gearInk);
+            return ConfigureLooseGear(gear, recipe);
+        }
+
+        static FactoryPhysicsProp ConfigureLooseGear(GameObject loose, FactoryRecipe recipe)
+        {
+            var bounds = CardboardArt.MeshBounds(loose.transform);
             var collider=loose.AddComponent<BoxCollider>();
-            collider.center=loose.transform.InverseTransformPoint(bounds.center);
-            collider.size=new Vector3(bounds.size.x/loose.transform.lossyScale.x,bounds.size.y/loose.transform.lossyScale.y,Mathf.Max(.15f,bounds.size.z/loose.transform.lossyScale.z));
+            collider.center = bounds.center;
+            collider.size = Vector3.Max(bounds.size, Vector3.one * .12f);
             var body=loose.AddComponent<Rigidbody>();body.mass=.65f;
-            var prop=loose.AddComponent<FactoryPhysicsProp>();prop.itemName="gear";prop.workbenchPart=true;prop.recipe=HeldRecipe;prop.Initialize();
+            var prop=loose.AddComponent<FactoryPhysicsProp>();prop.itemName="gear";prop.workbenchPart=true;prop.recipe=recipe;
             var target=loose.AddComponent<FactoryInteractable>();target.action=FactoryAction.PhysicsProp;target.prompt="E - PICK UP GEAR";
-            prop.BeginCarry();prop.Release(thrown?Camera.main.transform.forward*FactoryObjectCarry.ThrowSpeed(body.mass):Vector3.zero,thrown);
+            return prop;
+        }
+
+        internal FactoryItemInventory.Item GearForInventory()
+        {
+            if (!HasPart || !carried || DippingPart) return default;
+            var item = carried;
+            var recipe = HeldRecipe;
+            return new FactoryItemInventory.Item(item.transform, () => { carried = null; HasPart = false; }, () =>
+            {
+                carried = item;
+                HeldRecipe = recipe;
+                HasPart = true;
+                objectCarry.ItemReceived();
+            }, () => Destroy(item));
         }
         public void Toast(string message,float seconds=4) { Message=message;MessageUntil=Time.time+seconds; }
         public void Capture(FactoryDeath death)

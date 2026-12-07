@@ -41,6 +41,10 @@ namespace Cardboard
         int ratsInPot, potatoesInPot;
         [SerializeField] FactoryKitchen kitchen;
         [SerializeField] Transform counter, ladleLiquid, stream;
+        [SerializeField] Collider galleryFloor;
+        [SerializeField] Transform[] gallerySeats, galleryMeals;
+        public Collider GalleryFloor => galleryFloor;
+        public Vector3 ServingForward => counter.forward;
         AudioClip splash, plateTap;
         Vector3 actionStart, dippedAt, pourStart;
         Place pouring;
@@ -56,6 +60,13 @@ namespace Cardboard
         }
 
 #if UNITY_EDITOR
+        public void SetGalleryDining(Collider floor, Transform[] seats, Transform[] meals)
+        {
+            galleryFloor = floor;
+            gallerySeats = seats;
+            galleryMeals = meals;
+        }
+
         internal void BakeSceneObjects(FactoryKitchen kitchen, FactoryKitchenUtensil ladle)
         {
             this.kitchen = kitchen;
@@ -442,6 +453,9 @@ namespace Cardboard
             Vector3 local = counter.InverseTransformPoint(places[i].tray.position);
             return counter.TransformPoint(new Vector3(local.x, 0, -.98f));
         }
+
+        internal Transform SeatFor(int worker, Transform original) => galleryFloor ? gallerySeats[worker] : original;
+        internal Transform MealFor(int worker, Transform original) => galleryFloor ? galleryMeals[worker] : original;
 
         internal void GiveTray(int i, Transform worker)
         {

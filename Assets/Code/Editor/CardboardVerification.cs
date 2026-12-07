@@ -182,7 +182,7 @@ namespace Cardboard.Editor
                     Check(CardboardMarker.DrawingMode && Cursor.lockState==CursorLockMode.None,"F enables free-cursor marker mode");
                     var marker=CardboardMarker.Instance;
                     var hand=Camera.main.GetComponent<CardboardMarkerHand>();
-                    Check(hand && hand.Visible && hand.Palm,"Visible hand grips the equipped marker");
+                    Check(hand && hand.Visible,"The equipped marker is visible");
                     marker.TracePointer(new Vector2(Screen.width*.35f,Screen.height*.35f),false);hand.RefreshPose(1);
                     Vector3 first=Camera.main.WorldToViewportPoint(hand.Tip.position);
                     marker.TracePointer(new Vector2(Screen.width*.65f,Screen.height*.65f),false);hand.RefreshPose(1);

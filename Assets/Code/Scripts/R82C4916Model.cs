@@ -18,8 +18,6 @@ namespace Cardboard
         internal Mesh Mesh { get; }
         internal Material[] Surfaces { get; }
         internal Material Trace { get; }
-        internal Material Paper { get; }
-        internal Material Sleeve { get; }
         internal Vector3 Muzzle => new Vector3(0f, .018f, Mesh.bounds.max.z);
 
         R82C4916Model(Mesh mesh, Shader shader)
@@ -30,8 +28,6 @@ namespace Cardboard
                 Surface(shader, new Color(.31f, .36f, .39f), .42f, .32f),
                 Surface(shader, new Color(.20f, .25f, .27f), .30f, .25f)
             };
-            Paper = Surface(shader, new Color(.72f, .55f, .35f), 0f, .08f);
-            Sleeve = Surface(shader, new Color(.29f, .36f, .29f), 0f, .08f);
             Trace = Surface(shader, new Color(.52f, .92f, 1f), 0f, 0f);
             Trace.EnableKeyword("_EMISSION");
             Trace.SetColor("_EmissionColor", new Color(.28f, .83f, 1f) * 1.8f);
@@ -122,8 +118,6 @@ namespace Cardboard
             Object.Destroy(Mesh);
             foreach (var surface in Surfaces) Object.Destroy(surface);
             Object.Destroy(Trace);
-            Object.Destroy(Paper);
-            Object.Destroy(Sleeve);
         }
     }
 }

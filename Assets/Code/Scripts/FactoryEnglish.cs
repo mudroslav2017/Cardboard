@@ -72,7 +72,7 @@ namespace Cardboard { public static class FactoryEnglish { static readonly Dicti
 {"\nСлоёв картона: ","\nCardboard layers: "},
 {"В РУКЕ: ГОТОВАЯ ДЕТАЛЬ","HOLDING: FINISHED GEAR"},
 {"WASD  ходить     SHIFT  бежать     E  взаимодействовать     C  притвориться картонкой     ПКМ  положить предмет     ЛКМ  удержать и бросить","WASD  move     SHIFT  run     E  interact     C  blend in     RMB  put down     LMB  throw"},
-{"ЛКМ  рисовать вблизи     Мышь  двигать рукой     Колесо  толщина     F  убрать фломастер","LMB  draw nearby     MOUSE  move hand     WHEEL  brush size     F  put marker away"},
+{"ЛКМ  рисовать вблизи     Мышь  двигать фломастером     Колесо  толщина     F  убрать фломастер","LMB  draw nearby     MOUSE  move marker     WHEEL  brush size     F  put marker away"},
 {"F  фломастер     Мышь  обзор     ESC  освободить курсор     Маски восстанавливаются в шкафчике у входа","F  marker     MOUSE  look     ESC  release cursor"},
 {"Нажмите в игровое окно, чтобы осмотреться","Click inside the game to look around"},
 {"ВАС РАСКРЫЛИ. «ЭТО НЕ КАРТОНКА».","EXPOSED. THAT IS NOT CARDBOARD."},

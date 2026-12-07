@@ -15,9 +15,15 @@ namespace Cardboard
         Vector3[] packedPositions;
         Quaternion[] packedRotations;
         FactoryCraneJob job;
+        FactoryPalletAssembly assembly;
+        Vector3 fullHullCenter, fullHullSize;
 
         public Rigidbody Body => body;
-        public Vector3 Eye => body.position + body.rotation * eye.localPosition;
+        Transform EyeAnchor => UsesAssembly ? assembly.LiftingEye : eye;
+        bool UsesAssembly => assembly && assembly.Active;
+        public Vector3 Eye => body.position + body.rotation * EyeAnchor.localPosition;
+        internal bool Ready => !UsesAssembly || assembly.Ready;
+        internal string WaitingPrompt => UsesAssembly ? assembly.WaitingPrompt : string.Empty;
         public Bounds Footprint => (palletFootprint ? palletFootprint : packedHull).bounds;
         internal BoxCollider ForkliftBounds => palletFootprint;
         internal bool OnForklift { get; private set; }
@@ -33,6 +39,9 @@ namespace Cardboard
         {
             body = GetComponent<Rigidbody>();
             coupling = GetComponent<ConfigurableJoint>();
+            assembly = GetComponent<FactoryPalletAssembly>();
+            fullHullSize = packedHull.size;
+            fullHullCenter = packedHull.center;
             packedPositions = new Vector3[contents.Length];
             packedRotations = new Quaternion[contents.Length];
             for (int i = 0; i < contents.Length; i++)
@@ -40,6 +49,11 @@ namespace Cardboard
                 packedPositions[i] = contents[i].transform.localPosition;
                 packedRotations[i] = contents[i].transform.localRotation;
             }
+        }
+
+        internal void ClearAssembly()
+        {
+            if (assembly) assembly.Clear();
         }
 
         public void ResetLoad(FactoryCraneJob owner, Transform home)
@@ -55,9 +69,11 @@ namespace Cardboard
             body.linearVelocity = Vector3.zero;
             body.angularVelocity = Vector3.zero;
             body.WakeUp();
-            packedHull.enabled = true;
+            packedHull.size = fullHullSize;
+            packedHull.center = fullHullCenter;
+            packedHull.enabled = !UsesAssembly;
             if (palletFootprint) palletFootprint.enabled = true;
-            if (packedSlings) packedSlings.SetActive(true);
+            if (packedSlings) packedSlings.SetActive(!UsesAssembly);
             for (int i = 0; i < contents.Length; i++)
             {
                 var piece = contents[i];
@@ -66,7 +82,30 @@ namespace Cardboard
                 piece.isKinematic = true;
                 piece.transform.SetParent(transform, false);
                 piece.transform.SetLocalPositionAndRotation(packedPositions[i], packedRotations[i]);
+                piece.gameObject.SetActive(!UsesAssembly);
             }
+            if (UsesAssembly)
+            {
+                assembly.Restack();
+                if (Ready) ReleaseForTransport();
+                else
+                {
+                    body.collisionDetectionMode = CollisionDetectionMode.Discrete;
+                    body.isKinematic = true;
+                }
+            }
+        }
+
+        internal void ReleaseForTransport()
+        {
+            float height = Mathf.Max(.12f, assembly.StackHeight - .20f);
+            packedHull.size = new Vector3(fullHullSize.x, height, fullHullSize.z);
+            packedHull.center = packedHull.transform.InverseTransformPoint(transform.TransformPoint(Vector3.up * (.20f + height * .5f)));
+            packedHull.enabled = true;
+            body.isKinematic = false;
+            body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            body.ResetCenterOfMass();
+            body.WakeUp();
         }
 
         public void Attach(Rigidbody hook)
@@ -75,7 +114,7 @@ namespace Cardboard
             body.position += hook.position - Eye;
             body.linearVelocity = hook.linearVelocity;
             body.angularVelocity = hook.angularVelocity;
-            coupling.anchor = eye.localPosition;
+            coupling.anchor = EyeAnchor.localPosition;
             coupling.connectedBody = hook;
             coupling.connectedAnchor = Vector3.zero;
             SetCoupling(ConfigurableJointMotion.Locked);
@@ -83,7 +122,7 @@ namespace Cardboard
 
         internal bool TryLiftOnForks(Rigidbody forklift, Vector3 anchor)
         {
-            if (!palletFootprint || Attached || Spilled || OnForklift || body.isKinematic) return false;
+            if (!Ready || !palletFootprint || Attached || Spilled || OnForklift || body.isKinematic) return false;
             coupling.anchor = Vector3.zero;
             coupling.connectedBody = forklift;
             coupling.connectedAnchor = anchor;
@@ -126,20 +165,27 @@ namespace Cardboard
             if (packedSlings) packedSlings.SetActive(false);
             body.linearVelocity = linear;
             body.angularVelocity = angular;
-            foreach (Rigidbody piece in contents)
+            if (UsesAssembly)
             {
-                Vector3 position = piece.transform.position;
-                Quaternion rotation = piece.transform.rotation;
-                piece.transform.SetParent(transform.parent, true);
-                piece.isKinematic = false;
-                piece.position = position;
-                piece.rotation = rotation;
-                piece.interpolation = RigidbodyInterpolation.Interpolate;
-                piece.detectCollisions = true;
-                piece.linearVelocity = linear + Vector3.Cross(angular, position - center);
-                piece.angularVelocity = angular;
-                piece.WakeUp();
+                assembly.LiftingEye.gameObject.SetActive(false);
+                foreach (var gear in assembly.Gears) SpillPiece(gear.Body, linear, angular, center);
             }
+            else foreach (Rigidbody piece in contents) SpillPiece(piece, linear, angular, center);
+        }
+
+        void SpillPiece(Rigidbody piece, Vector3 linear, Vector3 angular, Vector3 center)
+        {
+            Vector3 position = piece.transform.position;
+            Quaternion rotation = piece.transform.rotation;
+            piece.transform.SetParent(transform.parent, true);
+            piece.isKinematic = false;
+            piece.position = position;
+            piece.rotation = rotation;
+            piece.interpolation = RigidbodyInterpolation.Interpolate;
+            piece.detectCollisions = true;
+            piece.linearVelocity = linear + Vector3.Cross(angular, position - center);
+            piece.angularVelocity = angular;
+            piece.WakeUp();
         }
 
         public void Secure()

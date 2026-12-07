@@ -45,7 +45,7 @@ namespace Cardboard
 
             var yard = Find<FactoryTackYard>(scene);
             yard.BakeSceneObjects();
-            SaveMeshes(yard, "Tack Geometry.asset");
+            Editor.FactoryPropModels.Mines(yard);
 
             var forklift = Find<FactoryForklift>(scene);
             forklift.BakeSceneObjects();

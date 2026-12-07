@@ -33,6 +33,7 @@ namespace Cardboard
         {
             public Vector3 home, goal, foodHome;
             public Quaternion homeRotation, foodRotation;
+            public Transform seat;
             public List<Vector3> path;
             public int point;
             public bool eating, done, collecting;
@@ -44,6 +45,8 @@ namespace Cardboard
         Diner[] diners;
         FactoryCaptureNavigation navigation;
         FactoryKitchenService kitchenService;
+        Collider galleryFloor;
+        internal bool UsesGalleryRoutes => Active && galleryFloor;
         float playerFinished;
         readonly List<Collider[]> deliveryCollisions=new List<Collider[]>();
         bool deliveryAccess;
@@ -92,15 +95,17 @@ namespace Cardboard
         {
             var previous=Active?diners:null;
             kitchenService=service;
-            navigation=new FactoryCaptureNavigation(.38f);diners=new Diner[workers.Length];
+            galleryFloor=service ? service.GalleryFloor : previous!=null ? galleryFloor : null;
+            navigation=LunchNavigation();diners=new Diner[workers.Length];
             Active=true;Returning=false;Elapsed=playerFinished=0;
             int nextTray=0;
             for(int i=0;i<workers.Length;i++)
             {
                 var start=workers[i].transform.position;
+                var seat=service ? service.SeatFor(i,places[i]) : places[i];
                 var diner=new Diner {home=previous==null?start:previous[i].home,
                     homeRotation=previous==null?workers[i].transform.rotation:previous[i].homeRotation,
-                    goal=places[i].position,foodHome=previous==null?bites[i].localPosition:previous[i].foodHome,
+                    seat=seat,goal=seat.position,foodHome=previous==null?bites[i].localPosition:previous[i].foodHome,
                     foodRotation=previous==null?bites[i].localRotation:previous[i].foodRotation};
                 if(service)
                 {
@@ -117,6 +122,9 @@ namespace Cardboard
                 meals[i].gameObject.SetActive(false);
             }
         }
+        FactoryCaptureNavigation LunchNavigation() =>
+            new FactoryCaptureNavigation(.38f,galleryFloor:galleryFloor,crane:lunch.game.craneJob);
+
         public void BeginFinal()
         {
             if(kitchenService)
@@ -127,11 +135,11 @@ namespace Cardboard
             }
             if(!Active){Begin();return;}
             if(!Returning)return;
-            Returning=false;Elapsed=playerFinished=0;navigation=new FactoryCaptureNavigation(.38f);
+            Returning=false;Elapsed=playerFinished=0;navigation=LunchNavigation();
             for(int i=0;i<workers.Length;i++)
             {
                 var diner=diners[i];diner.eating=diner.done=false;diner.eatingTime=0;diner.point=diner.lastPoint=0;diner.pointAge=0;
-                diner.goal=places[i].position;diner.path=navigation.Path(workers[i].transform.position,diner.goal);
+                diner.goal=diner.seat.position;diner.path=navigation.Path(workers[i].transform.position,diner.goal);
                 meals[i].gameObject.SetActive(false);
             }
         }
@@ -147,7 +155,8 @@ namespace Cardboard
             bool allAte=true;foreach(var diner in diners) {if(diner.eating) diner.eatingTime+=Mathf.Max(0,dt);if(!diner.done && diner.eatingTime<6) allAte=false;}
             // An unreachable dining place must not keep every worker in the canteen forever.
             bool finished=allAte && playerFinished>=afterPlayer;
-            bool deadline=Elapsed>=Mathf.Max(minimumLunch,maximumLunch)+(kitchenService?25:0);
+            float travelTime=kitchenService ? galleryFloor ? 50f : 25f : 0f;
+            bool deadline=Elapsed>=Mathf.Max(minimumLunch,maximumLunch)+travelTime;
             if(!lunch.FinalLunch && !Returning && Elapsed>=minimumLunch && (finished || deadline)) ReturnToWork();
             bool complete=true,routesDirty=false;
             for(int i=0;i<workers.Length;i++)
@@ -156,7 +165,7 @@ namespace Cardboard
                 if(workers[i].IsTackDown){diner.done=true;continue;}
                 if(diner.done) continue;complete=false;
                 // Lunch owns the trip through the doorway; normal work AI resumes inside the workshop.
-                if(Returning && workers[i].transform.position.z>CardboardFactoryWorld.WorkshopSouth+1)
+                if(Returning && !galleryFloor && workers[i].transform.position.z>CardboardFactoryWorld.WorkshopSouth+1)
                 {diner.done=true;workers[i].PauseFor(0);continue;}
                 if(!diner.eating && (Returning || Elapsed>=i*.65f))
                 {
@@ -170,7 +179,7 @@ namespace Cardboard
                 {
                     kitchenService.GiveTray(diner.tray,workers[i].transform);
                     diner.collecting=false;
-                    diner.goal=places[i].position;
+                    diner.goal=diner.seat.position;
                     diner.point=diner.lastPoint=0;
                     diner.pointAge=0;
                     routesDirty=true;
@@ -178,8 +187,8 @@ namespace Cardboard
                 else if(!diner.eating)
                 {
                     diner.eating=true;workers[i].transform.position=diner.goal;
-                    workers[i].transform.rotation=places[i].rotation;
-                    if(kitchenService)kitchenService.ParkTray(diner.tray,meals[i]);
+                    workers[i].transform.rotation=diner.seat.rotation;
+                    if(kitchenService)kitchenService.ParkTray(diner.tray,kitchenService.MealFor(i,meals[i]));
                     else meals[i].gameObject.SetActive(true);
                     routesDirty=true;
                 }
@@ -190,9 +199,9 @@ namespace Cardboard
         void AvoidOccupiedPlaces()
         {
             var occupied=new List<Vector3>();
-            for(int i=0;i<diners.Length;i++) if(diners[i].eating) occupied.Add(places[i].position);
+            for(int i=0;i<diners.Length;i++) if(diners[i].eating) occupied.Add(diners[i].seat.position);
             var available=navigation.Avoiding(occupied.ToArray());
-            for(int i=0;i<diners.Length;i++) if(!diners[i].eating && !diners[i].done)
+            for(int i=0;i<diners.Length;i++) if(!diners[i].eating && !diners[i].done && (!galleryFloor || !diners[i].collecting))
             {
                 var diner=diners[i];
                 var path=available.Path(workers[i].transform.position,diner.goal);
@@ -218,18 +227,25 @@ namespace Cardboard
             if(!Active || index<0 || diners[index].done) return false;
             var diner=diners[index];
             if(diner.eating || (!Returning && Elapsed<index*.65f)) return true;
-            speed=Returning?2.2f:2.5f;
+            speed=galleryFloor ? 3f : Returning ? 2.2f : 2.5f;
             if(diner.path==null || diner.path.Count==0) return true;
-            while(diner.point<diner.path.Count-1 && Vector3.Distance(worker.transform.position,diner.path[diner.point])<.10f) diner.point++;
+            float waypointRadius=galleryFloor ? .18f : .10f;
+            while(diner.point<diner.path.Count-1 && NearWaypoint(worker.transform.position,diner.path[diner.point],waypointRadius)) diner.point++;
             target=diner.path[diner.point];
-            if(diner.point==diner.path.Count-1 && Vector3.Distance(worker.transform.position,target)<.35f) target=diner.goal;
+            if(diner.point==diner.path.Count-1 && NearWaypoint(worker.transform.position,target,.35f)) target=diner.goal;
             return true;
+        }
+        bool NearWaypoint(Vector3 position,Vector3 target,float radius)
+        {
+            Vector3 delta=position-target;
+            if(galleryFloor && Mathf.Abs(delta.y)<.48f)delta.y=0f;
+            return delta.sqrMagnitude<radius*radius;
         }
         public void PoseDiner(CardboardRunner worker)
         {
             int index=Index(worker);if(index<0 || !IsEating(worker)) return;
             float phase=Elapsed*2.4f+index*.83f;
-            worker.transform.rotation=places[index].rotation;
+            worker.transform.rotation=diners[index].seat.rotation;
             if(worker.puppet)
             {
                 worker.puppet.localPosition=new Vector3(0,-.16f+Mathf.Sin(phase)*.008f,0);
@@ -260,7 +276,7 @@ namespace Cardboard
                 bites[i].localPosition=diner.foodHome;bites[i].localRotation=diner.foodRotation;
                 workers[i].Pose(0,0);
             }
-            navigation=new FactoryCaptureNavigation(.38f);
+            navigation=LunchNavigation();
             for(int i=0;i<workers.Length;i++)
             {
                 var diner=diners[i];if(diner.done)continue;diner.goal=diner.home;diner.point=0;diner.pointAge=0;diner.lastPoint=0;
@@ -292,7 +308,7 @@ namespace Cardboard
                     bites[i].localPosition=diners[i].foodHome;bites[i].localRotation=diners[i].foodRotation;
                 }
             }
-            diners=null;navigation=null;
+            diners=null;navigation=null;galleryFloor=null;
         }
         void OnDisable(){RestoreDeliveryCollisions();}
     }

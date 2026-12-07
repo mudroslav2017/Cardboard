@@ -1,5 +1,7 @@
 using UnityEngine;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Assembly-CSharp-Editor")]
+
 namespace Cardboard
 {
     public sealed class FactoryRatHunt : MonoBehaviour
@@ -15,78 +17,184 @@ namespace Cardboard
         public int Food { get; private set; }
         public int Strikes { get; private set; }
         public bool Delivered { get; private set; }
-        public bool CanGrab => ActiveGameplay && InSewer && Food < Quota && Strikes < StrikeLimit;
-        public bool CanDeliver => ActiveGameplay && !InSewer && Food == Quota && !Delivered;
+        public bool CanGrab => ToolsAvailable && InSewer && CanStartPickup;
+        public bool CanDeliver => ToolsAvailable && !InSewer && FullBasket;
+        internal bool CanStartPickup => pickup.Target == 0 && Food < Quota && Strikes < StrikeLimit;
+        internal bool LocalCollecting => pickup.Target != 0 && (!game.MultiplayerPrototype ||
+            pickup.Owner == game.CoopLocalPlayer?.Role);
+        internal bool Pouring => pour.Owner != 0;
+        internal bool LocalHandling => LocalCollecting || Pouring && (!game.MultiplayerPrototype ||
+            pour.Owner == game.CoopLocalPlayer?.Role);
+        internal FactoryCoopRatPickup Pickup => pickup;
+        internal FactoryCoopRatPour Pour => pour;
+        bool FullBasket => Food == Quota && !Delivered && !Pouring && pickup.Target == 0 &&
+            game.kitchen && game.kitchen.RatCrate;
         bool InSewer => CardboardRunner.Player && CardboardRunner.Player.InSewer;
         bool ActiveGameplay => game && game.State == FactoryState.Working && !game.PlayerBlocked &&
             !game.IntroActive && !game.CaptureActive;
+        bool ToolsAvailable => ActiveGameplay && !game.CameraOverride && !CardboardMarker.DrawingMode &&
+            !game.HandsBusy && !game.HasPart && (!game.R82C4916Item || !game.R82C4916Item.Drawn) && !Delivered;
         bool started;
         string feedback;
-        float feedbackUntil, strikeTime;
+        float feedbackUntil, snapshotTime;
         GUIStyle title, description, aim;
-        Vector3 restPosition;
+        FactoryCoopRatPickup pickup;
+        FactoryCoopRatPour pour;
+        FactoryRatPickupMotion motion;
+        FactoryRatPour pourMotion;
+        FactoryRatPickupMotion Motion => motion ??= new FactoryRatPickupMotion(this);
+        internal FactoryRatPour PourMotion => pourMotion ??= new FactoryRatPour(game.kitchen, Motion, basket);
 
-        void Awake() { restPosition = grabber.localPosition; }
+        void Awake() { motion = new FactoryRatPickupMotion(this); }
 
         public void ResetHunt()
         {
+            CancelPickup();
+            CancelPour();
             Food = Strikes = 0;
             Delivered = started = false;
             feedback = "";
-            strikeTime = feedbackUntil = float.NegativeInfinity;
+            snapshotTime = 0;
+            feedbackUntil = float.NegativeInfinity;
             foreach (var target in targets) target.ResetTarget();
-            foreach (var rat in basketContents) rat.SetActive(false);
+            Motion.Rest();
+            Motion.ShowContents(0);
             grabber.gameObject.SetActive(false);
             basket.gameObject.SetActive(false);
         }
 
-        public bool TryCollect(FactoryRatTarget target)
-        {
-            return Collect(target, CanGrab);
-        }
-        internal bool TryCollectCoop(FactoryRatTarget target, bool underground) => Collect(target,
-            underground && game.State == FactoryState.Working && Food < Quota && Strikes < StrikeLimit);
+        public bool TryCollect(FactoryRatTarget target) => CanGrab && BeginPickup(target, 0);
 
-        bool Collect(FactoryRatTarget target, bool canGrab)
+        internal bool TryCollectCoop(FactoryRatTarget target, int owner) =>
+            game.State == FactoryState.Working && CanStartPickup && BeginPickup(target, owner);
+
+        bool BeginPickup(FactoryRatTarget target, int owner)
         {
-            if (!canGrab || !target || !target.Available) return false;
-            target.Remove();
+            if (!target || !target.Available) return false;
+            int index = System.Array.IndexOf(targets, target);
+            if (index < 0) return false;
+            var source = target.VisualRoot;
+            target.Reserved = true;
+            snapshotTime = 0;
+            pickup = new FactoryCoopRatPickup
+            {
+                Owner = owner, Target = index + 1, BasketSlot = Food,
+                Source = new FactoryCoopPose { Position = source.position, Rotation = source.rotation }
+            };
             started = true;
-            strikeTime = Time.time;
+            return true;
+        }
+
+        internal void AdvancePickup(float dt, bool active)
+        {
+            if (pickup.Target == 0) return;
+            if (!active)
+            {
+                CancelPickup();
+                return;
+            }
+
+            var target = targets[pickup.Target - 1];
+            float previous = pickup.Elapsed;
+            pickup.Elapsed += dt;
+            if (previous < FactoryRatPickupMotion.GripTime && pickup.Elapsed >= FactoryRatPickupMotion.GripTime)
+                target.gameObject.SetActive(false);
+            if (previous < FactoryRatPickupMotion.LandTime && pickup.Elapsed >= FactoryRatPickupMotion.LandTime)
+                FinishPickup(target);
+            if (pickup.Elapsed >= FactoryRatPickupMotion.EndTime) CancelPickup();
+        }
+
+        internal void CancelPickup()
+        {
+            if (pickup.Target == 0) return;
+            var target = targets[pickup.Target - 1];
+            if (target && target.Reserved)
+            {
+                target.Reserved = false;
+                target.gameObject.SetActive(true);
+            }
+            pickup = default;
+            motion?.ClearPayload();
+        }
+
+        void OnDisable()
+        {
+            CancelPickup();
+            CancelPour();
+        }
+
+        void FinishPickup(FactoryRatTarget target)
+        {
+            target.Reserved = false;
+            target.Remove();
             if (target.food == FactoryRatFood.LiveRat)
             {
                 Food++;
-                int visibleRats = Mathf.CeilToInt(Food * basketContents.Length / (float)Quota);
-                for (int i = 0; i < visibleRats; i++) basketContents[i].SetActive(true);
+                Motion.ShowContents(Food);
                 game.PlayCaptureSound("good");
-                SetFeedback(Food == Quota ? "Quota filled. Take the basket to the canteen." : "Live rat caught.");
+                SetFeedback(Food == Quota ? "Quota filled. Empty the basket into the kitchen crate." : "Live rat caught.");
             }
             else
             {
                 Strikes++;
                 string item = target.food == FactoryRatFood.RottenRat ? "Rotten rat" : "Droppings";
-                SetFeedback(item + " discarded. Strike " + Strikes + " / " + StrikeLimit + ".");
+                SetFeedback(item + " swallowed. Strike " + Strikes + " / " + StrikeLimit + ".");
                 game.PlayCaptureSound("wrong");
                 if (Strikes == StrikeLimit) game.Capture(FactoryDeath.Press);
             }
-            return true;
         }
 
         public bool Deliver()
         {
-            return Deliver(CanDeliver);
+            return CanDeliver && BeginPour(1, new Pose(basket.position, basket.rotation));
         }
-        internal bool DeliverCoop() => Deliver(game.State == FactoryState.Working && Food == Quota && !Delivered);
 
-        bool Deliver(bool canDeliver)
+        internal bool DeliverCoop(int role, Ray aim)
         {
-            if (!canDeliver) return false;
+            if (game.State != FactoryState.Working || !FullBasket) return false;
+            Pose source = game.CoopLocalPlayer?.Role == role && basket.gameObject.activeSelf
+                ? new Pose(basket.position, basket.rotation)
+                : Motion.BasketHome(new Pose(aim.origin, Quaternion.LookRotation(aim.direction, Vector3.up)));
+            return BeginPour(role, source);
+        }
+
+        bool BeginPour(int owner, Pose source)
+        {
+            snapshotTime = 0;
+            pour = new FactoryCoopRatPour
+            {
+                Owner = owner,
+                Source = new FactoryCoopPose { Position = source.position, Rotation = source.rotation }
+            };
+            feedbackUntil = float.NegativeInfinity;
+            return true;
+        }
+
+        internal void AdvancePour(float dt, bool active)
+        {
+            if (!Pouring) return;
+            if (!active)
+            {
+                CancelPour();
+                return;
+            }
+            pour.Elapsed += dt;
+            if (pour.Elapsed < FactoryRatPour.EndTime) return;
+            pour = default;
             Delivered = true;
-            if (game.kitchen) game.kitchen.ReceiveRats(Food);
-            foreach (var rat in basketContents) rat.SetActive(false);
+            game.kitchen.ReceiveRats(Food);
+            Motion.ShowContents(0);
+            pourMotion?.Clear();
             game.PlayCaptureSound("good");
             SetFeedback("The kitchen received all 10 rats.");
-            return true;
+        }
+
+        void CancelPour()
+        {
+            if (!Pouring) return;
+            pour = default;
+            pourMotion?.Clear();
+            if (game && game.kitchen) game.kitchen.ShowCrateRats(game.kitchen.RatStock);
         }
 
         void SetFeedback(string message)
@@ -97,24 +205,47 @@ namespace Cardboard
 
         void LateUpdate()
         {
-            if (!game.MultiplayerPrototype) Tick(Time.deltaTime);
-            bool showTools = ActiveGameplay && !game.CameraOverride && !CardboardMarker.DrawingMode &&
-                !game.HandsBusy && !game.HasPart && (!game.R82C4916Item || !game.R82C4916Item.Drawn) &&
-                !Delivered && Strikes < StrikeLimit;
-            grabber.gameObject.SetActive(showTools && InSewer);
-            basket.gameObject.SetActive(showTools && (InSewer || Food == Quota));
-            if (!grabber.gameObject.activeSelf) return;
-
-            float elapsed = Time.time - strikeTime;
-            float thrust = Mathf.Sin(Mathf.Clamp01(elapsed / .32f) * Mathf.PI);
-            float squeeze = Mathf.Sin(Mathf.Clamp01((elapsed - .07f) / .29f) * Mathf.PI);
-            var camera = Camera.main;
-            var sway = camera && camera.TryGetComponent(out CardboardCamera view)
-                ? camera.transform.InverseTransformVector(view.WalkingOffset) : Vector3.zero;
-            grabber.localPosition = restPosition - sway * 1.7f + new Vector3(-.065f, .04f, .16f) * thrust;
-            leftJaw.localRotation = Quaternion.Euler(0, 14 * squeeze, 0);
-            rightJaw.localRotation = Quaternion.Euler(0, -14 * squeeze, 0);
+            if (!game.MultiplayerPrototype)
+            {
+                AdvancePickup(Time.deltaTime, ToolsAvailable && InSewer);
+                AdvancePour(Time.deltaTime, ActiveGameplay && !InSewer);
+                Tick(Time.deltaTime);
+            }
+            PresentTools(Time.deltaTime);
         }
+
+        internal void PresentTools(float dt = 0)
+        {
+            bool showTools = ToolsAvailable && Strikes < StrikeLimit;
+            grabber.gameObject.SetActive(showTools && InSewer);
+            basket.gameObject.SetActive(showTools && !Pouring && (InSewer || Food == Quota));
+            float preview = snapshotTime > 0 ? Mathf.Clamp(Time.time - snapshotTime, 0, .1f) : 0;
+            if (Pouring)
+            {
+                PourMotion.Present(pour, pour.Elapsed + preview);
+                Motion.Rest();
+                return;
+            }
+            if (!grabber.gameObject.activeSelf && !basket.gameObject.activeSelf)
+            {
+                Motion.Rest();
+                return;
+            }
+
+            if (LocalCollecting)
+            {
+                float elapsed = pickup.Elapsed + preview;
+                if (pickup.Elapsed < FactoryRatPickupMotion.GripTime)
+                    elapsed = Mathf.Min(elapsed, FactoryRatPickupMotion.GripTime - .0001f);
+                else if (pickup.Elapsed < FactoryRatPickupMotion.LandTime)
+                    elapsed = Mathf.Min(elapsed, FactoryRatPickupMotion.LandTime - .0001f);
+                Motion.Present(targets[pickup.Target - 1], pickup, elapsed);
+                return;
+            }
+            Motion.Rest(dt);
+        }
+
+        internal Transform PickupVisual => motion?.Payload;
 
         public void Tick(float dt)
         {
@@ -130,14 +261,19 @@ namespace Cardboard
             foreach (var target in targets) target.Tick(dt, position);
         }
 
-        internal void ApplyCoopProgress(int food, int strikes, bool delivered)
+        internal void ApplyCoopProgress(int food, int strikes, bool delivered, FactoryCoopRatPickup current,
+            FactoryCoopRatPour currentPour = default)
         {
+            if (pickup.Target != current.Target) motion?.ClearPayload();
+            if (Pouring && currentPour.Owner == 0) CancelPour();
+            pickup = current;
+            pour = currentPour;
+            snapshotTime = Time.time;
+            started |= pickup.Target != 0 || food > 0 || strikes > 0;
             Food = food;
             Strikes = strikes;
             Delivered = delivered;
-            int visible = Mathf.CeilToInt(Food * basketContents.Length / (float)Quota);
-            for (int i = 0; i < basketContents.Length; i++)
-                basketContents[i].SetActive(!Delivered && i < visible);
+            Motion.ShowContents(Delivered ? 0 : Food);
         }
 
         void OnGUI()
@@ -171,7 +307,8 @@ namespace Cardboard
                 GUI.Label(new Rect(37, top + 5, 304, 32), $"Kitchen food   {Food} / {Quota}", title);
                 GUI.Label(new Rect(37, top + 40, 304, 26), $"Strikes   {Strikes} / {StrikeLimit}", description);
                 string instruction = Strikes == StrikeLimit ? "The guards are coming." : Delivered ? "Food delivered" :
-                    Food == Quota ? "Deliver the basket to the canteen" :
+                    Pouring ? "Emptying basket into the kitchen crate" :
+                    Food == Quota ? "Empty the basket into the kitchen crate" :
                     InSewer ? "Aim and press E. Catch live rats only." : "Return to the sewer to catch live rats";
                 GUI.Label(new Rect(37, top + 71, 304, 28), instruction, description);
             }

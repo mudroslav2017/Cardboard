@@ -69,15 +69,55 @@ namespace Cardboard.Editor
             var camera = Camera.main.transform;
             var player = CardboardRunner.Player;
             var cuttingBoard = kitchen.board.transform;
+            var ratCrate = kitchen.GetComponentsInChildren<FactoryKitchenControl>().Single(control => control.action == KitchenAction.Rat);
+            if (service.GalleryFloor)
+                VerifyGalleryLayout(kitchen, camera.GetComponent<Camera>());
             SimulationMode originalSimulation = Physics.simulationMode;
             Physics.simulationMode = SimulationMode.Script;
             try
             {
-                player.transform.position = cuttingBoard.position + Vector3.back * .95f - Vector3.up * cuttingBoard.position.y;
-                camera.SetPositionAndRotation(player.transform.position + Vector3.up * 1.62f, Quaternion.Euler(7, 0, 0));
-                Check(!kitchen.Use(KitchenAction.Rat), "Rat stock starts empty.");
-                kitchen.ReceiveRats(FactoryRatHunt.Quota);
-                Check(kitchen.Use(KitchenAction.Rat) && kitchen.RatStock == 9, "A catch puts a whole rat on the board.");
+                player.transform.position = cuttingBoard.position - cuttingBoard.forward * .95f -
+                    Vector3.up * (cuttingBoard.position.y - kitchen.transform.position.y);
+                var eyesAtBoard = player.transform.position + Vector3.up * 1.62f;
+                camera.position = ratCrate.transform.position + (service.GalleryFloor ? Vector3.right : Vector3.back) * 1.05f +
+                    Vector3.up * .74f;
+                Aim(camera, ratCrate.transform.position + Vector3.up * .155f);
+                InteractWith(game, camera, KitchenAction.Rat);
+                Check(!game.objectCarry.Held && !kitchen.ratCrateContents.activeSelf, "An empty rat crate cannot yield an ingredient.");
+                game.ratHunt.ApplyCoopProgress(FactoryRatHunt.Quota, 0, false, default);
+                InteractWith(game, camera, KitchenAction.Rat);
+                Check(game.ratHunt.Pouring && kitchen.RatStock == 0 && !game.objectCarry.Held,
+                    "The first E at the crate starts pouring the basket.");
+                game.ratHunt.AdvancePour(FactoryRatPour.EndTime, true);
+                Check(game.ratHunt.Delivered && kitchen.RatStock == FactoryRatHunt.Quota && !game.objectCarry.Held,
+                    "The first E at the crate delivers the full basket.");
+
+                Vector3 crateRatCenter = kitchen.ratCrateContents.GetComponentInChildren<Renderer>().bounds.center;
+                Aim(camera, crateRatCenter);
+                var boardHome = kitchen.board.home;
+                cuttingBoard.SetPositionAndRotation(boardHome.position + Vector3.up, boardHome.rotation);
+                kitchen.board.Prop.Body.position = cuttingBoard.position;
+                Check(!kitchen.board.ReadyAtStation, "A rat can be picked up while the board is away from its station.");
+                InteractWith(game, camera, KitchenAction.Rat);
+                var carriedRat = game.objectCarry.Held ? game.objectCarry.Held.GetComponent<FactoryKitchenFood>() : null;
+                Check(carriedRat && carriedRat.Rat && !carriedRat.Sliced && kitchen.RatStock == 9 &&
+                    Enumerable.Range(0, FactoryRatHunt.Quota).Count(i => kitchen.CrateRat(i).gameObject.activeSelf) == 9,
+                    "The second E aimed at the rat takes one whole rat in hand and leaves nine visible in stock.");
+                kitchen.board.Dock();
+                if (service.GalleryFloor)
+                {
+                    camera.rotation = Quaternion.Euler(12, 180, 0);
+                    MoveGrip(new Vector3(camera.position.x, eyesAtBoard.y, eyesAtBoard.z - .28f));
+                    camera.rotation = Quaternion.Euler(7, 0, 0);
+                    MoveGrip(eyesAtBoard);
+                }
+                else camera.position = eyesAtBoard;
+                Aim(camera, cuttingBoard.position + Vector3.up * .02f);
+                InteractWith(game, camera, KitchenAction.Board, KitchenAction.Prep);
+                Step(game, .15f);
+                Check(!game.objectCarry.Held && kitchen.board.Contains(carriedRat.Prop.Body.position),
+                    "The rat stays on the board when the player puts it down.");
+                camera.rotation = Quaternion.Euler(7, 0, 0);
                 Step(game, .15f);
                 Check(kitchen.Use(KitchenAction.Knife) && !game.PlayerBlocked && !kitchen.Preparing,
                     "Taking the knife leaves free movement and camera look.");
@@ -112,7 +152,7 @@ namespace Cardboard.Editor
                 Check(Vector3.Distance(kitchen.board.home.position, kitchen.pan.home.position) > 2.5f &&
                     Vector3.Distance(kitchen.pan.home.position, kitchen.pot.position) > 1.8f,
                     "The preparation, frying and stockpot stations have clear separation.");
-                Vector3 benchView = kitchen.transform.position + new Vector3(1.7f, 1.04f, 0);
+                Vector3 benchView = Vector3.Lerp(kitchen.pan.home.position, kitchen.pot.position, .5f);
                 Capture(camera.GetComponent<Camera>(), benchView + new Vector3(0, 1.15f, -5.85f), benchView, "KitchenWorkAreas");
                 Check(fried.FryDuration > 20 && fried.FryDuration <= 44 && raw.FryDuration != fried.FryDuration,
                     $"Cut thickness affects the full roasting time ({fried.FryDuration} vs {raw.FryDuration}).");
@@ -122,13 +162,29 @@ namespace Cardboard.Editor
                 Check((bool)Call(fried, "OnSurface", kitchen.board) && fried.Prop.Body.linearVelocity.magnitude < .22f,
                     "A cut piece on the board settles with light grip.");
                 Check(kitchen.Use(KitchenAction.Board), "Take the board with the cuts still on it.");
-                camera.position = kitchen.pan.transform.position + new Vector3(0, .52f, -1.35f);
+                Vector3 panApproach = kitchen.pan.transform.position + new Vector3(0, .52f, -1.82f);
+                if (service.GalleryFloor)
+                {
+                    MoveGrip(camera.position + Vector3.right * 2.45f);
+                    MoveGrip(new Vector3(camera.position.x, panApproach.y, panApproach.z));
+                    MoveGrip(panApproach);
+                }
+                else camera.position = panApproach;
                 Aim(camera, kitchen.pan.transform.position + Vector3.up * .02f);
                 InteractWith(game, camera, KitchenAction.Pan, KitchenAction.Burner);
                 Step(game, 1.28f);
                 Check(slices.All(piece => kitchen.pan.Contains(piece.Prop.Body.position)),
-                    "E transfers both cuts from the board to the pan beyond the old reach limit.");
+                    "E transfers both cuts from the carried board into the pan.");
                 Check(kitchen.Use(KitchenAction.Prep), "Set the empty board back down.");
+
+                void MoveGrip(Vector3 destination)
+                {
+                    while (camera.position != destination)
+                    {
+                        camera.position = Vector3.MoveTowards(camera.position, destination, .038f);
+                        Step(game, .02f, true);
+                    }
+                }
 
                 Check(kitchen.Use(KitchenAction.Burner), "The burner lights.");
                 Place(raw, cuttingBoard.position + Vector3.up * (.032f - raw.Model.bounds.min.y), cuttingBoard.rotation);
@@ -156,11 +212,19 @@ namespace Cardboard.Editor
                 Check(raw.Burnt && !raw.ReadyForPot, "Leaving a done piece on the hot pan burns it.");
 
                 game.ResetShift();
+                if (service.GalleryFloor)
+                {
+                    player.GetComponent<CharacterController>().enabled = false;
+                    player.transform.position = cuttingBoard.position - cuttingBoard.forward * 1.15f -
+                        Vector3.up * (cuttingBoard.position.y - service.GalleryFloor.bounds.max.y);
+                    player.GetComponent<CharacterController>().enabled = true;
+                }
                 kitchen.ReceiveRats(FactoryRatHunt.Quota);
                 for (int i = 0; i < 7; i++)
                 {
-                    Check(kitchen.Use(KitchenAction.Rat), "Load a rat for the full batch.");
-                    var wholeRat = LooseFood(kitchen, true).Single();
+                    Check(kitchen.Use(KitchenAction.Rat), "Take a rat for the full batch.");
+                    var wholeRat = game.objectCarry.Held.GetComponent<FactoryKitchenFood>();
+                    Check(kitchen.Use(KitchenAction.Board), "Lay the held rat on the board.");
                     SliceForBatch(kitchen, wholeRat);
                     foreach (var piece in LooseFood(kitchen, true))
                     {
@@ -230,16 +294,31 @@ namespace Cardboard.Editor
                     AssertServedPieces(bowls[i].transform, "Both ingredients stay in the bowl when it is moved onto a tray.", true);
                     Check(game.lunch.diners.Active == (i == bowls.Length - 1), "Only the last tray starts lunch.");
                 }
-                Vector3 serviceView = bowls[3].transform.position + Vector3.right * .9f;
-                Capture(camera.GetComponent<Camera>(), serviceView + new Vector3(.31f, 1.35f, -2.12f),
+                Vector3 serviceView = bowls[3].transform.position;
+                Capture(camera.GetComponent<Camera>(), serviceView + Vector3.up * 1.35f - service.ServingForward * 2.12f,
                     serviceView, "KitchenServingTrays");
                 VerifyWorkers(game);
                 game.ResetShift();
-                Check(kitchen.RatStock == 0 && kitchen.Portions == 0 && service.Filled == 0 && service.Plated == 0 &&
+                Check(kitchen.RatStock == 0 && !kitchen.ratCrateContents.activeSelf &&
+                    kitchen.Portions == 0 && service.Filled == 0 && service.Plated == 0 &&
                     !service.BatchCooked && !game.lunch.diners.Active && !game.objectCarry.Held &&
                     kitchen.board.ReadyAtStation && kitchen.pan.ReadyAtStation, "Shift reset clears the entire batch and restores the tools.");
             }
             finally { Physics.simulationMode = originalSimulation; }
+        }
+
+        static void VerifyGalleryLayout(FactoryKitchen kitchen, Camera camera)
+        {
+            var floor = kitchen.Service.GalleryFloor.bounds;
+            var room = kitchen.transform.parent;
+            var deck = room.parent.Find("Staff gallery deck").GetComponent<Collider>().bounds;
+            var tables = room.Find("Dining tables");
+            Check(Mathf.Abs(floor.max.y - deck.max.y) < .01f && floor.max.z >= deck.min.z &&
+                tables.childCount == 4 && tables.Cast<Transform>().Sum(table =>
+                    table.Cast<Transform>().Count(child => child.name == "Round cardboard stool")) == 24,
+                "The kitchen deck joins the staff gallery at the same height and has four six-seat dining tables.");
+            Vector3 center = new Vector3(floor.center.x, floor.max.y, floor.center.z);
+            Capture(camera, center + Vector3.up * 12f, center, "StaffGalleryKitchenPlan", 7.6f, 8.9f);
         }
 
         static void VerifyStockpot(CardboardFactoryGame game, Transform camera)
@@ -297,7 +376,7 @@ namespace Cardboard.Editor
 
         static void PositionAtBowl(CardboardFactoryGame game, Transform camera, Transform bowl)
         {
-            WalkLadleTo(game, camera, bowl.position + new Vector3(0, .54f, -1.08f));
+            WalkLadleTo(game, camera, bowl.position + Vector3.up * .54f - game.kitchen.Service.ServingForward * 1.08f);
             Aim(camera, bowl.position + Vector3.up * .026f);
         }
 
@@ -336,7 +415,8 @@ namespace Cardboard.Editor
             var doors = Object.FindObjectsByType<FactoryDoor>(FindObjectsInactive.Exclude);
             const float step = .04f;
             int mostEating = 0;
-            for (int i = 0; i < 1400 && mostEating < FactoryKitchen.BowlsPerPot; i++)
+            int frames = game.kitchen.Service.GalleryFloor ? 2100 : 1400;
+            for (int i = 0; i < frames && mostEating < FactoryKitchen.BowlsPerPot; i++)
             {
                 crowd.Tick(step);
                 foreach (var worker in crowd.workers) worker.TickMovement(step);
@@ -346,9 +426,29 @@ namespace Cardboard.Editor
             }
             if (mostEating != FactoryKitchen.BowlsPerPot)
                 foreach (var worker in crowd.workers)
-                    Debug.Log($"{worker.name}: {worker.transform.position} {crowd.Describe(worker)}");
+                {
+                    crowd.TryTarget(worker,out var next,out _);
+                    Vector3 direction=Vector3.ProjectOnPlane(next-worker.transform.position,Vector3.up);
+                    var capsule=worker.GetComponent<CharacterController>();
+                    Vector3 center=worker.transform.TransformPoint(capsule.center);
+                    Vector3 vertical=Vector3.up*(capsule.height*.5f-capsule.radius);
+                    var hits=Physics.CapsuleCastAll(center-vertical,center+vertical,capsule.radius-.01f,
+                        direction.normalized,Mathf.Min(.8f,direction.magnitude),~0,QueryTriggerInteraction.Ignore);
+                    Debug.Log($"{worker.name}: {worker.transform.position} {crowd.Describe(worker)} " +
+                        $"contacts={string.Join(", ",hits.Where(hit=>hit.collider!=capsule).Select(hit=>hit.collider.name+" "+hit.distance))}");
+                }
             Check(mostEating == FactoryKitchen.BowlsPerPot,
                 $"All ten dedicated diners collect a tray and take it to a table (found {mostEating}).");
+            if (!game.kitchen.Service.GalleryFloor) return;
+            for (int i = 0; i < frames && crowd.Active; i++)
+            {
+                crowd.Tick(step);
+                foreach (var worker in crowd.workers) worker.TickMovement(step);
+                foreach (var door in doors) door.Tick(step);
+                Physics.SyncTransforms();
+            }
+            Check(!crowd.Active && crowd.workers.All(worker => !game.craneJob.InHall(worker.transform.position)),
+                "The gallery diners leave the deck and return to the workshop after lunch.");
         }
 
         static void InteractWith(CardboardFactoryGame game, Transform camera, params KitchenAction[] actions)
@@ -431,7 +531,7 @@ namespace Cardboard.Editor
             Vector3 level = pan.position + Vector3.up * .032f;
             Vector3 piece = food.Prop.Body.position;
             Vector3 firstFace = Quaternion.Inverse(food.Prop.Body.rotation) * Vector3.up;
-            camera.position = new Vector3(piece.x, 1.62f, pan.position.z - 1.02f);
+            camera.position = new Vector3(piece.x, game.kitchen.transform.position.y + 1.62f, pan.position.z - 1.02f);
             Aim(camera, new Vector3(piece.x, level.y, piece.z - .145f));
             Step(game, .30f, true);
             SetUtensil(tool, 0, true);
@@ -500,19 +600,27 @@ namespace Cardboard.Editor
             Debug.Log("PASS " + message);
         }
 
-        static void Capture(Camera camera, Vector3 position, Vector3 lookAt, string name)
+        static void Capture(Camera camera, Vector3 position, Vector3 lookAt, string name, float orthoSize = 0, float near = 0)
         {
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) return;
             var pose = new Pose(camera.transform.position, camera.transform.rotation);
             var previousTarget = camera.targetTexture;
             var previousActive = RenderTexture.active;
+            bool previousOrthographic = camera.orthographic;
+            float previousSize = camera.orthographicSize, previousNear = camera.nearClipPlane;
             var target = RenderTexture.GetTemporary(1280, 720, 24);
             var pixels = new Texture2D(1280, 720, TextureFormat.RGB24, false);
             try
             {
-                camera.transform.SetPositionAndRotation(position, Quaternion.LookRotation(lookAt - position));
+                camera.transform.SetPositionAndRotation(position, Quaternion.LookRotation(lookAt - position,
+                    orthoSize > 0 ? Vector3.forward : Vector3.up));
+                if (orthoSize > 0)
+                {
+                    camera.orthographic = true;
+                    camera.orthographicSize = orthoSize;
+                    camera.nearClipPlane = near;
+                }
                 camera.targetTexture = target;
-                foreach (var hand in Object.FindObjectsByType<FactoryOperatorHand>(FindObjectsInactive.Exclude)) hand.SyncPose();
                 camera.Render();
                 RenderTexture.active = target;
                 pixels.ReadPixels(new Rect(0, 0, 1280, 720), 0, 0);
@@ -522,6 +630,9 @@ namespace Cardboard.Editor
             finally
             {
                 camera.transform.SetPositionAndRotation(pose.position, pose.rotation);
+                camera.orthographic = previousOrthographic;
+                camera.orthographicSize = previousSize;
+                camera.nearClipPlane = previousNear;
                 camera.targetTexture = previousTarget;
                 RenderTexture.active = previousActive;
                 RenderTexture.ReleaseTemporary(target);

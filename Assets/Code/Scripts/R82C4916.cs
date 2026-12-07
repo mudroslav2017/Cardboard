@@ -42,7 +42,7 @@ namespace Cardboard
         internal System.Action SubmitCoopShot;
         internal System.Func<bool> CoopHandsBusy;
         bool CanUse => CardboardRunner.Player && !game.PlayerBlocked && !game.CaptureActive &&
-            !game.CameraOverride && !game.HandsBusy && !game.HasPart && !CardboardMarker.DrawingMode &&
+            !game.CameraOverride && !game.RatActionActive && !game.HandsBusy && !game.HasPart && !CardboardMarker.DrawingMode &&
             CoopHandsBusy?.Invoke() != true && (!game.craneJob || (game.MultiplayerPrototype ? !game.CoopLocalCrane : !game.craneJob.HoldsPlayer));
 
         void Awake()
@@ -183,8 +183,6 @@ namespace Cardboard
             renderer.sharedMaterials = model.Surfaces;
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             renderer.allowOcclusionWhenDynamic = false;
-            AddGrip(new Vector3(.018f, -.047f, -.104f), new Vector3(.10f, -.17f, -.24f));
-            AddGrip(new Vector3(-.014f, -.037f, .106f), new Vector3(-.105f, -.24f, -.10f));
             if (trace) return true;
 
             var effects = new GameObject("R82C4916", typeof(LineRenderer), typeof(AudioSource));
@@ -201,33 +199,6 @@ namespace Cardboard
             speaker.volume = .7f;
             pulseSound = MakePulseSound();
             return true;
-        }
-
-        void AddGrip(Vector3 palm, Vector3 elbow)
-        {
-            Vector3 forearm = elbow - palm;
-            var cuff = GripPart(palm + forearm * .58f, new Vector3(.051f, forearm.magnitude * .87f, .046f), model.Sleeve);
-            cuff.localRotation = Quaternion.FromToRotation(Vector3.up, forearm);
-            var hand = GripPart(palm, new Vector3(.038f, .041f, .048f), model.Paper);
-            hand.localRotation = Quaternion.FromToRotation(Vector3.up, forearm);
-        }
-
-        Transform GripPart(Vector3 position, Vector3 scale, Material surface)
-        {
-            var piece = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            piece.hideFlags = HideFlags.HideAndDontSave;
-            piece.name = view.name;
-            piece.layer = view.layer;
-            piece.transform.SetParent(view.transform, false);
-            piece.transform.localPosition = position;
-            piece.transform.localScale = scale;
-            var collider = piece.GetComponent<Collider>();
-            collider.enabled = false;
-            Destroy(collider);
-            var renderer = piece.GetComponent<MeshRenderer>();
-            renderer.sharedMaterial = surface;
-            renderer.shadowCastingMode = ShadowCastingMode.Off;
-            return piece.transform;
         }
 
         void Fire(Ray ray, float now)

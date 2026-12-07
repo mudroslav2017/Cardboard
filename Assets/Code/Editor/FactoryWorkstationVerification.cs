@@ -44,22 +44,20 @@ namespace Cardboard.Editor
         {
             Quaternion home=station.FeedMotion.localRotation;
             Check(station.Operate(StationPart.Feed), "Feed lever starts stroke");
-            Check(station.Stage==StationStage.Empty && station.LeverTravel==0 && station.operatorHand.Grip==station.feedGrip, "Feed waits for downstroke and hand attaches to handle");
+            Check(station.Stage==StationStage.Empty && station.LeverTravel==0, "Feed waits for downstroke");
             station.Tick(.175f);
             Check(station.Stage==StationStage.Empty && station.LeverTravel>.4f && station.LeverTravel<.6f && Quaternion.Angle(home,station.FeedMotion.localRotation)>20, "Lever smoothly moves through midpoint");
             var cam=Camera.main.transform;
             cam.position=station.transform.TransformPoint(new Vector3(-2.7f,1.6f,-2.5f));
             cam.rotation=Quaternion.LookRotation(station.feedGrip.position-cam.position);
-            station.operatorHand.SyncPose();
             if(feeds++==0) CardboardFactorySceneBuilder.Capture("LeverHand");
-            Check(Mathf.Abs(station.operatorHand.palm.lossyScale.x-1)<.01f,"Hand keeps physical scale under imported FBX handle");
             Check(!station.Operate(StationPart.Feed),"Repeated input cannot overlap a lever stroke");
             station.Tick(.2f);
             Check(station.Stage==StationStage.Dropping && station.sheet.gameObject.activeSelf, "Downstroke drops visible blank");
             station.Tick(.45f);
             Check(station.Stage==StationStage.Conveying,"Cardboard falls onto static conveyor");
             station.Tick(.2f);
-            Check(!station.LeverAnimating && station.operatorHand.Grip==null && Quaternion.Angle(home,station.FeedMotion.localRotation)<.01f,"Lever smoothly returns and releases hand");
+            Check(!station.LeverAnimating && Quaternion.Angle(home,station.FeedMotion.localRotation)<.01f,"Lever smoothly returns");
             station.Tick(2.3f);
             Check(station.Stage == StationStage.Loaded && Vector3.Distance(station.sheet.localPosition, station.cuttingPosition) < .01f, "Conveyor delivers cardboard to table center");
         }
@@ -68,7 +66,7 @@ namespace Cardboard.Editor
             Vector3 openPress=station.press.localPosition;
             Check(station.Operate(StationPart.Press), "Second lever starts clamping stroke");
             station.Tick(.2f);
-            Check(station.operatorHand.Grip==station.pressGrip && !station.PressClosed && station.LeverTravel>0,"Hand pulls second lever before press engages");
+            Check(!station.PressClosed && station.LeverTravel>0,"Second lever moves before press engages");
             station.Tick(.9f);
             Check(Vector3.Distance(openPress,station.press.localPosition)>.64f,"Imported press travels down to blank");
             Vector3 before = station.guardModel.position;
@@ -86,21 +84,21 @@ namespace Cardboard.Editor
             cam.rotation = Quaternion.LookRotation(station.WheelCenter - cam.position);
             Vector2 center = Camera.main.WorldToScreenPoint(station.WheelCenter);
             station.BeginWheel(center + Vector2.right * 90);
-            Check(station.Manipulating && CardboardFactoryGame.Instance.PlayerBlocked && station.operatorHand.Grip==station.wheelGrip,"Wheel grip attaches hand and blocks camera movement");
-            Vector3 handBefore=station.wheelGrip.position;
+            Check(station.Manipulating && CardboardFactoryGame.Instance.PlayerBlocked,"Operating the wheel blocks camera movement");
+            Vector3 gripBefore=station.wheelGrip.position;
             for (int step = 1; step <= 72; step++)
             {
                 float angle = -step * 15 * Mathf.Deg2Rad;
                 station.DragWheel(center + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * 90);
                 if(step==6)
                 {
-                    Check(Vector3.Distance(handBefore,station.wheelGrip.position)>.5f && Quaternion.Angle(baseBefore,station.wheelBase.localRotation)<.01f,"Hand and round child turn while wheel base stays still");
+                    Check(Vector3.Distance(gripBefore,station.wheelGrip.position)>.5f && Quaternion.Angle(baseBefore,station.wheelBase.localRotation)<.01f,"The rim turns while the wheel base stays still");
                     if(CardboardFactoryGame.Instance.CurrentOrder==1) CardboardFactorySceneBuilder.Capture("WheelHand");
                 }
             }
             station.EndGrip(false);
             Check(station.Stage == StationStage.Cut && station.CutProgress > .999f, "Three clockwise mouse revolutions cut gear");
-            Check(!station.GuardClosed && station.operatorHand.Grip==null,"Finished cut automatically lowers grille and releases hand");
+            Check(!station.GuardClosed,"Finished cut automatically lowers the grille");
         }
         static void Take(FactoryWorkstation station)
         {
@@ -300,9 +298,7 @@ namespace Cardboard.Editor
                 }
                 else if(inputStage==5 && Time.time>=idleUntil)
                 {
-                    var hand=game.station.operatorHand;
-                    Check(hand.Grip==game.station.wheelGrip && hand.palm.gameObject.activeInHierarchy,"Hand remains attached during a real animated wheel turn");
-                    Check(Mathf.Abs(hand.palm.lossyScale.x-1)<.01f && Mathf.Abs(hand.palm.lossyScale.y-1)<.01f,"Wheel FBX preserves human hand proportions");
+                    Check(game.station.Manipulating, "Wheel interaction stays active during the animated turn");
                     CardboardFactorySceneBuilder.Capture("WheelHandLive");inputStage=6;
                 }
                 else if(inputStage==6 && !game.station.Manipulating)
@@ -315,7 +311,7 @@ namespace Cardboard.Editor
                 }
                 else if(inputStage==7 && Time.time>=idleUntil)
                 {
-                    Check(game.station.operatorHand.Grip==game.station.feedGrip && game.station.LeverTravel>0,"Live lever downstroke retains hand grip");
+                    Check(game.station.LeverTravel>0,"The lever moves during the live downstroke");
                     CardboardFactorySceneBuilder.Capture("LeverHandLive");
                     game.ResetShift();captureInstance=game;sawCarry=sawLever=sawCrush=sawGrade=false;
                     var hunter=game.captureSequence.workers[0];var hunterBody=hunter.GetComponent<CharacterController>();

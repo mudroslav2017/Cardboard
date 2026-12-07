@@ -15,8 +15,6 @@ namespace Cardboard
         public Vector3 Tip => Prop.Body.position + Prop.Body.rotation * tip;
         public Vector3 Opening => Prop.Body.rotation * Vector3.up;
         [SerializeField] FactoryKitchen kitchen;
-        [SerializeField] FactoryOperatorHand rightHand;
-        [SerializeField] Transform rightGrip;
         [SerializeField] Collider blade;
         Collider[] ladlePotShapes;
         FactoryKitchenFood spatulaContact;
@@ -35,7 +33,7 @@ namespace Cardboard
 
 #if UNITY_EDITOR
         internal static FactoryKitchenUtensil Create(FactoryKitchen kitchen, Kind kind, Transform model,
-            Vector3 center, Vector3 size, Vector3 tip, Material paper, Material sleeve)
+            Vector3 center, Vector3 size, Vector3 tip)
         {
             var body = model.gameObject.AddComponent<Rigidbody>();
             body.mass = kind == Kind.Knife ? .65f : kind == Kind.Spatula ? .58f : .22f;
@@ -65,12 +63,6 @@ namespace Cardboard
             control.kitchen = kitchen;
             control.action = kind == Kind.Knife ? KitchenAction.Knife : kind == Kind.Spatula ? KitchenAction.Spatula : KitchenAction.Serve;
             model.gameObject.AddComponent<FactoryInteractable>().action = FactoryAction.Kitchen;
-            if (kind != Kind.Knife)
-            {
-                utensil.rightGrip = CardboardArt.Group("Right grip", model, new Vector3(.015f, -.012f, -.092f));
-                utensil.rightGrip.localRotation = Quaternion.Euler(13, 0, -33);
-                utensil.rightHand = FactoryOperatorHand.Create(kitchen.transform, paper, sleeve, false, .62f);
-            }
             body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
             body.isKinematic = true;
             body.useGravity = false;
@@ -91,7 +83,7 @@ namespace Cardboard
                 body.position = position;
                 body.rotation = rotation;
                 transform.SetPositionAndRotation(position, rotation);
-                if (rightHand) rightHand.Attach(rightGrip);
+
             }
             else
             {
@@ -118,7 +110,7 @@ namespace Cardboard
                     ladlePotShapes = kitchen.pot.GetComponentsInChildren<Collider>();
                     foreach (var shape in ladlePotShapes) Physics.IgnoreCollision(blade, shape);
                 }
-                if (rightHand) rightHand.Attach(rightGrip);
+
             }
             return true;
         }
@@ -128,7 +120,7 @@ namespace Cardboard
             pickupMotion = default;
             ReleaseSpatula(false);
             wasDipping = false;
-            if (rightHand) rightHand.Release();
+
             var body = Prop.Body;
             body.maxAngularVelocity = 24f;
             body.detectCollisions = true;

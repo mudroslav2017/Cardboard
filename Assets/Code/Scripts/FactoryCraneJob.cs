@@ -25,7 +25,8 @@ namespace Cardboard
 
         [Header("Freight")]
         [SerializeField] FactoryCraneLoad load;
-        [SerializeField] Transform loadHome;
+        [SerializeField] Transform loadHome, assemblyHome;
+        [SerializeField] FactoryStaffedGearLine[] staffedLines = System.Array.Empty<FactoryStaffedGearLine>();
         [SerializeField] Rigidbody truck;
         [SerializeField] Transform dock, tunnel;
         [SerializeField] BoxCollider trailerZone;
@@ -64,7 +65,8 @@ namespace Cardboard
 
         public bool HatchInMotion { get; private set; }
         public bool HoldsPlayer => operating || climbBottom != null || HatchInMotion || (forklift && forklift.Driving);
-        internal FactoryCraneLoad PickupPallet => truckPhase == TruckPhase.Parked && !attemptedLanding ? load : null;
+        internal FactoryCraneLoad PickupPallet => truckPhase == TruckPhase.Parked && !attemptedLanding && load.Ready ? load : null;
+        Transform PalletHome => !game.MultiplayerPrototype && assemblyHome ? assemblyHome : loadHome;
         internal bool IsAvailable => isActiveAndEnabled && hoistLine;
 
         internal bool TryGetForkliftSeat(Transform player, out Vector3 position, out float yaw)
@@ -99,6 +101,7 @@ namespace Cardboard
         public void ResetJob()
         {
             if (!IsAvailable) return;
+            foreach (var line in staffedLines) line.ResetLine();
             ReturnToWorkshop(CardboardRunner.Player);
             if (forklift) forklift.ResetVehicle();
             ClearMotorCommands();
@@ -113,6 +116,7 @@ namespace Cardboard
             faultDelay = 0f;
             truckDamage.Restore(TruckPaint[0]);
             partitionDamage.Restore();
+            load.ClearAssembly();
             RestoreLoad();
             hoistLine.ResetAt(tip.position, hoistLine.InitialLength);
         }
@@ -372,7 +376,7 @@ namespace Cardboard
             if (coopReplica) return;
             string status = load.Spilled ? "REPLACING SPILLED LOAD" :
                 truckPhase == TruckPhase.Reversing ? "TRUCK REVERSING" :
-                truckPhase != TruckPhase.Parked ? "TRUCK DEPARTING" :
+                truckPhase != TruckPhase.Parked ? "TRUCK DEPARTING" : !load.Ready ? load.WaitingPrompt :
                 load.Attached ? (OnTrailer() ? "ON DECK / SPACE" : "LOAD ON HOOK") : "HOOK READY";
             if (boardStatus.text != status) boardStatus.text = status;
             string count = $"LOADS {deliveries}  /  TRUCK {truckDamage.Condition}%";
@@ -501,7 +505,8 @@ namespace Cardboard
                 return;
             }
 
-            if (load.Body.position.y < loadHome.position.y - 3f)
+            if (!load.Ready) return;
+            if (load.Body.position.y < PalletHome.position.y - 3f)
             {
                 RestoreLoad();
                 return;
@@ -615,6 +620,7 @@ namespace Cardboard
 
             if (leaving)
             {
+                load.ClearAssembly();
                 load.gameObject.SetActive(false);
                 truckDamage.Restore(TruckPaint[deliveries % TruckPaint.Length]);
                 truckPhase = TruckPhase.Reversing;
@@ -628,7 +634,7 @@ namespace Cardboard
 
         void RestoreLoad()
         {
-            load.ResetLoad(this, loadHome);
+            load.ResetLoad(this, PalletHome);
             mustClearHook = attemptedLanding = landingFault = false;
             settleTime = latchTime = spillTime = 0f;
             loadDeflection = Vector2.zero;

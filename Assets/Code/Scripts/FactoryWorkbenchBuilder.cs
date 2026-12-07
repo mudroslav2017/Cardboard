@@ -137,11 +137,6 @@ namespace Cardboard
             LabelPlate("LMB: CLICK OR DRAG THE LEVER\nSELECTORS / FLYWHEEL: TURN IN A CIRCLE\nFEED: UP AND BACK IN ONE GRIP\nE - PULL / ESC - RELEASE",root,new Vector3(0,.17f,1.0f),new Vector2(4.0f,.53f),.035f);
             machine.scraps=new Transform[3];
             for(int i=0;i<3;i++) machine.scraps[i]=Box("Ejected cardboard scrap "+i,root,Vector3.zero,new Vector3(.55f,.035f,.28f),Kraft);
-            machine.gripHand=Group("Right hand physically gripping the machine",root,Vector3.zero);
-            Box("Kraft palm",machine.gripHand,Vector3.zero,new Vector3(.15f,.09f,.15f),Kraft);
-            for(int i=0;i<4;i++) Box("Folded gripping finger",machine.gripHand,new Vector3(-.06f+i*.04f,-.055f,.045f),new Vector3(.031f,.08f,.09f),Cream);
-            Box("Thumb",machine.gripHand,new Vector3(.09f,0,.04f),new Vector3(.055f,.065f,.10f),Kraft);
-            Box("Worker sleeve",machine.gripHand,new Vector3(0,-.02f,-.19f),new Vector3(.13f,.12f,.28f),Teal);
             machine.ResetMachine();return machine;
         }
     }

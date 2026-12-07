@@ -109,9 +109,9 @@ namespace Cardboard.Editor
             Check(bench.TryGrip(ControlRay(bench,WorkbenchPart.Feed),start),"Free cursor can grab the feed control directly");
             bench.DragTo(start+Vector2.up*FactoryWorkbench.LeverStrokePixels*.5f);
             Check(!bench.FeedRaised && bench.Layers==0 && Quaternion.Angle(leverHome,bench.feedLever.localRotation)>20,"Partial hand stroke moves lever continuously without feeding");
-            Check(bench.gripHand.gameObject.activeSelf && game.PlayerBlocked,"Visible hand grips machine and camera movement is blocked");
+            Check(bench.Manipulating && game.PlayerBlocked,"Operating the machine blocks camera movement");
             bench.EndGrip(false);
-            Check(!bench.Manipulating && Quaternion.Angle(leverHome,bench.feedLever.localRotation)<.1f && !bench.gripHand.gameObject.activeSelf,"Releasing an unfinished stroke restores the lever and hand");
+            Check(!bench.Manipulating && Quaternion.Angle(leverHome,bench.feedLever.localRotation)<.1f,"Releasing an unfinished stroke restores the lever");
             Stroke(bench,WorkbenchPart.Feed,1);
             Check(bench.FeedRaised && bench.feedRollerA.localRotation!=Quaternion.identity,"Full upward stroke raises the feed and turns its rollers");
             Stroke(bench,WorkbenchPart.Feed,-1);

@@ -34,7 +34,7 @@ namespace Cardboard
     // A versioned header and a bounded payload. TCP may split either across reads.
     internal sealed class FactoryPrototypeConnection : IDisposable
     {
-        const int Protocol = 0x33444243; // CBD3
+        const int Protocol = 0x35444243; // CBD5
         const int HeaderSize = sizeof(int) * 2;
         const int MaximumPayload = 2 * 1024 * 1024;
         const int BufferSize = HeaderSize + MaximumPayload;

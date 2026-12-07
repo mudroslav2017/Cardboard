@@ -40,7 +40,7 @@ namespace Cardboard
         bool HasPart => game.MultiplayerPrototype ? coopHands != null && coopHands.Hand.HasPart : game.HasPart;
         bool HandsBusy => game.MultiplayerPrototype ? coopHands != null && coopHands.Prop > 0 : game.HandsBusy;
 
-        internal bool Carrying => work == Work.InHand && piece;
+        internal bool Carrying => work == Work.InHand && piece && piece.gameObject.activeSelf;
         internal bool HoldsPlayer => ride != Ride.None || work == Work.Cutting;
         internal bool LatheRunning => work == Work.Cutting;
         internal int Cuts => cuts;
@@ -203,6 +203,13 @@ namespace Cardboard
             pickedUpFrame = Time.frameCount;
             SetWork(Work.InHand);
             return true;
+        }
+
+        internal FactoryItemInventory.Item ItemForInventory()
+        {
+            if (!Carrying) return default;
+            var item = piece;
+            return new FactoryItemInventory.Item(item.transform, null, null);
         }
 
         void Drop(Transform lens, bool thrown)

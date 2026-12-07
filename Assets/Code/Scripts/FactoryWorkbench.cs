@@ -7,7 +7,7 @@ namespace Cardboard
     public class FactoryWorkbench : MonoBehaviour
     {
         public Transform toothDial,hubDial,feedLever,clampLever,guard,flywheel,cutter,needle,output;
-        public Transform feedRollerA,feedRollerB,clampPlaten,cuttingHead,driveGearA,driveGearB,rejectHandle,gripHand;
+        public Transform feedRollerA,feedRollerB,clampPlaten,cuttingHead,driveGearA,driveGearB,rejectHandle;
         public Transform[] scraps;
         public Transform[] sheets;
         public TextMesh status;
@@ -311,17 +311,6 @@ namespace Cardboard
                 scraps[i].localRotation=Quaternion.Euler(t*120,i*35,t*90);
             }
             readyLamp.sharedMaterial=Winding>=1079.9f?lampOn:lampOff;
-            if(gripHand)
-            {
-                gripHand.gameObject.SetActive(Manipulating);
-                if(Manipulating)
-                {
-                    Transform grip=GrippedPart==WorkbenchPart.Teeth?toothDial:GrippedPart==WorkbenchPart.Hub?hubDial:GrippedPart==WorkbenchPart.Feed?feedLever:GrippedPart==WorkbenchPart.Clamp?clampLever:GrippedPart==WorkbenchPart.Crank?flywheel:GrippedPart==WorkbenchPart.Cutter?cutter:GrippedPart==WorkbenchPart.Reject?rejectHandle:output;
-                    Vector3 local=GrippedPart==WorkbenchPart.Crank?new Vector3(.38f,0,.31f):GrippedPart==WorkbenchPart.Cutter?new Vector3(0,.64f,.15f):GrippedPart==WorkbenchPart.Feed?new Vector3(0,.36f,.15f):GrippedPart==WorkbenchPart.Clamp?new Vector3(0,.35f,.15f):new Vector3(0,0,.22f);
-                    gripHand.position=GrippedPart==WorkbenchPart.Guard?transform.TransformPoint(new Vector3(1.03f,1.44f,.99f)):grip.TransformPoint(local);
-                    gripHand.rotation=Quaternion.LookRotation(gripHand.position-Camera.main.transform.position);
-                }
-            }
         }
         void LateUpdate() { Refresh(); }
         void OnApplicationFocus(bool focused) { if(!focused) EndGrip(false); }

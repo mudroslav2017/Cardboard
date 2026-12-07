@@ -201,8 +201,12 @@ namespace Cardboard
         void OnCollisionEnter(Collision collision)
         {
             RecordSurface(collision);
-            if (Dusty || collision.contactCount == 0 || collision.GetContact(0).point.y > .19f ||
-                collision.GetContact(0).normal.y < .45f) return;
+            if (Dusty || collision.contactCount == 0 || collision.GetContact(0).normal.y < .45f) return;
+            if (collision.GetContact(0).point.y > .19f)
+            {
+                var kitchen = GetComponentInParent<FactoryKitchen>();
+                if (!kitchen || !kitchen.Service || collision.collider != kitchen.Service.GalleryFloor) return;
+            }
             Dusty = true;
             UpdateAppearance();
         }

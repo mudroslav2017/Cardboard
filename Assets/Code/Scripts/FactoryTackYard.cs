@@ -109,6 +109,12 @@ namespace Cardboard
             return true;
         }
 
+        internal FactoryItemInventory.Item ItemForInventory()
+        {
+            var mine = Held;
+            return mine ? new FactoryItemInventory.Item(mine.transform, () => Held = null, () => Take(mine)) : default;
+        }
+
         internal void ReleaseHeld(bool thrown)
         {
             var mine = Held;

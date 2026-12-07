@@ -14,7 +14,7 @@ namespace Cardboard.Editor
         const string ScenePath = "Assets/Scenes/FactoryShift.unity";
         const string Source = "Assets/Game_Assets/Cardboard/Stepler/";
         const string ModelPath = Source + "stapler.fbx";
-        const string StaplerMaterial = Source + "Materials/M_Stapler_Base (3) 1.mat";
+        const string StaplerMaterial = Source + "Materials/M_Stapler_Base (5) 1.mat";
         const string Generated = "Assets/Game_Assets/Generated/";
         const string StaplerMeshes = Generated + "Imported Stapler Meshes.asset";
         const string GridMaterial = Generated + "Equipment ProBuilder White.mat";

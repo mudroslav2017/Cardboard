@@ -203,7 +203,6 @@ namespace Cardboard
             Box("Printer slot", printer, new Vector3(0, -.29f, .10f), new Vector3(.48f, .05f, .03f), Ink);
             station.orderCard = FactoryPunchcard.Create(printer, 1);
             station.orderNumber = station.orderCard.GetComponentInChildren<TextMesh>();
-            station.operatorHand = FactoryOperatorHand.Create(root);
             station.ResetMachine();
             if (!playerStation)
             {

@@ -6,26 +6,55 @@ namespace Cardboard
     // Shared floor grid for capture and lunch routes through the canteen doorway.
     public sealed class FactoryCaptureNavigation
     {
-        const float Step=.6f, MinX=CardboardFactoryWorld.CanteenWest-.6f, MinZ=CardboardFactoryWorld.CanteenSouth-.6f;
-        readonly int width=Mathf.CeilToInt((CardboardFactoryWorld.WorkshopEast-MinX+1)/Step);
-        readonly int depth=Mathf.CeilToInt((CardboardFactoryWorld.WorkshopNorth+.5f-MinZ)/Step)+1;
+        const int WorldMask = (1 << 8) | 1;
+        readonly float step, minX, minZ;
+        readonly bool elevated;
+        readonly int width, depth;
+        readonly Vector3[] points;
         readonly bool[] walkable;
         static readonly Collider[] overlaps=new Collider[48];
-        public FactoryCaptureNavigation(float clearance=.30f,Vector3[] occupied=null)
+        public FactoryCaptureNavigation(float clearance=.30f,Vector3[] occupied=null,
+            Collider galleryFloor=null,FactoryCraneJob crane=null)
         {
+            elevated=galleryFloor && crane;
+            step=elevated ? .5f : .6f;
+            minX=galleryFloor?galleryFloor.bounds.min.x-1f:CardboardFactoryWorld.CanteenWest-.6f;
+            minZ=galleryFloor?galleryFloor.bounds.min.z-.5f:CardboardFactoryWorld.CanteenSouth-.6f;
+            width=Mathf.CeilToInt((CardboardFactoryWorld.WorkshopEast-minX+1)/step);
+            depth=Mathf.CeilToInt((CardboardFactoryWorld.WorkshopNorth+.5f-minZ)/step)+1;
+            points=new Vector3[width*depth];
+            float hallRayHeight=galleryFloor?galleryFloor.bounds.max.y+.25f:0;
             Physics.SyncTransforms();walkable=new bool[width*depth];
             for(int z=0;z<depth;z++) for(int x=0;x<width;x++)
             {
-                Vector3 p=Point(z*width+x);
-                bool floor=Physics.Raycast(p+Vector3.up*.3f,Vector3.down,.8f,1<<8,QueryTriggerInteraction.Ignore);
-                bool blocked=Blocked(p+Vector3.up*(clearance+.08f),p+Vector3.up*1.65f,clearance);
+                int id=z*width+x;
+                Vector3 p=new Vector3(minX+x*step,0,minZ+z*step);
+                Vector3 ground=p;
+                bool floor;
+                if(elevated && crane.CanWalkThrough(p))
+                {
+                    floor=Physics.Raycast(p+Vector3.up*hallRayHeight,Vector3.down,out var hit,
+                        hallRayHeight+.5f,WorldMask,QueryTriggerInteraction.Ignore);
+                    if(floor) {ground.y=p.y=hit.point.y;floor=hit.normal.y>=.75f;}
+                }
+                else
+                {
+                    floor=Physics.Raycast(p+Vector3.up*.3f,Vector3.down,out var hit,.8f,1<<8,QueryTriggerInteraction.Ignore);
+                    if(elevated && floor)ground.y=hit.point.y;
+                }
+                points[id]=p;
+                if(!floor)continue;
+                bool blocked=Blocked(ground+Vector3.up*(clearance+.08f),ground+Vector3.up*1.65f,clearance);
                 if(occupied!=null) foreach(var diner in occupied)
                     if((p-diner).sqrMagnitude<(clearance+.3f)*(clearance+.3f)) {blocked=true;break;}
-                walkable[z*width+x]=floor && !blocked;
+                walkable[id]=!blocked;
             }
         }
         FactoryCaptureNavigation(FactoryCaptureNavigation source)
-        {walkable=(bool[])source.walkable.Clone();}
+        {
+            step=source.step;minX=source.minX;minZ=source.minZ;width=source.width;depth=source.depth;elevated=source.elevated;
+            points=source.points;walkable=(bool[])source.walkable.Clone();
+        }
         public FactoryCaptureNavigation Avoiding(Vector3[] occupied,float clearance=.38f)
         {
             var route=new FactoryCaptureNavigation(this);
@@ -42,22 +71,22 @@ namespace Cardboard
         {
             // Plan around the parked leaf, while allowing workers to open the closed leaf.
             if(FactoryDoor.ParkedLeafBlocks(bottom,top,radius))return true;
-            int count=Physics.OverlapCapsuleNonAlloc(bottom,top,radius,overlaps,(1<<8)|1,QueryTriggerInteraction.Ignore);
+            int count=Physics.OverlapCapsuleNonAlloc(bottom,top,radius,overlaps,WorldMask,QueryTriggerInteraction.Ignore);
             for(int i=0;i<count;i++) if(!overlaps[i].GetComponentInParent<CardboardRunner>() && !FactoryDoor.IsLeaf(overlaps[i])) return true;
             return false;
         }
         public static bool LineBlocked(Vector3 from,Vector3 to)
         {
             Vector3 delta=to-from;
-            foreach(var hit in Physics.RaycastAll(from,delta.normalized,delta.magnitude,(1<<8)|1,QueryTriggerInteraction.Ignore))
+            foreach(var hit in Physics.RaycastAll(from,delta.normalized,delta.magnitude,WorldMask,QueryTriggerInteraction.Ignore))
                 if(!hit.collider.GetComponentInParent<CardboardRunner>()) return true;
             return false;
         }
-        Vector3 Point(int id) => new Vector3(MinX+(id%width)*Step,0,MinZ+(id/width)*Step);
+        Vector3 Point(int id) => points[id];
         int Cell(Vector3 p)
         {
-            int x=Mathf.Clamp(Mathf.RoundToInt((p.x-MinX)/Step),0,width-1);
-            int z=Mathf.Clamp(Mathf.RoundToInt((p.z-MinZ)/Step),0,depth-1);
+            int x=Mathf.Clamp(Mathf.RoundToInt((p.x-minX)/step),0,width-1);
+            int z=Mathf.Clamp(Mathf.RoundToInt((p.z-minZ)/step),0,depth-1);
             int best=-1;float score=float.MaxValue;
             for(int radius=0;radius<14;radius++)
             {
@@ -90,7 +119,7 @@ namespace Cardboard
                     for(int p=goal;p!=start && p>=0;p=parent[p]) result.Add(Point(p));
                     result.Reverse();
                     // Keep the exact target when its capsule is in the same navigable cell.
-                    if((Point(goal)-to).sqrMagnitude<.25f) result.Add(new Vector3(to.x,0,to.z));
+                    if((Point(goal)-to).sqrMagnitude<.25f) result.Add(elevated?to:new Vector3(to.x,0,to.z));
                     return result;
                 }
                 closed[current]=true;int x=current%width,z=current/width;
@@ -100,7 +129,9 @@ namespace Cardboard
                     int nx=x+dx,nz=z+dz;if(nx<0 || nx>=width || nz<0 || nz>=depth)continue;
                     int next=nz*width+nx;if(!walkable[next] || closed[next])continue;
                     if(dx!=0 && dz!=0 && (!walkable[z*width+nx] || !walkable[nz*width+x]))continue;
-                    float distance=cost[current]+Step*(dx!=0 && dz!=0?1.414214f:1);
+                    float distance=Vector3.Distance(Point(current),Point(next));
+                    if(Mathf.Abs(Point(current).y-Point(next).y)>.38f)continue;
+                    distance+=cost[current];
                     if(distance>=cost[next])continue;cost[next]=distance;parent[next]=current;
                     if(!queued[next]){open.Add(next);queued[next]=true;}
                 }

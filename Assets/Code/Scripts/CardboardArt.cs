@@ -6,6 +6,26 @@ namespace Cardboard
     // All shapes are cut from thick, double-sided sheets. No imported art is required.
     public static class CardboardArt
     {
+        internal static Bounds MeshBounds(Transform root)
+        {
+            var result = new Bounds();
+            bool first = true;
+            foreach (var filter in root.GetComponentsInChildren<MeshFilter>())
+            {
+                if (!filter.sharedMesh) continue;
+                var toRoot = root.worldToLocalMatrix * filter.transform.localToWorldMatrix;
+                var bounds = filter.sharedMesh.bounds;
+                for (int i = 0; i < 8; i++)
+                {
+                    var corner = new Vector3((i & 1) == 0 ? bounds.min.x : bounds.max.x,
+                        (i & 2) == 0 ? bounds.min.y : bounds.max.y, (i & 4) == 0 ? bounds.min.z : bounds.max.z);
+                    Vector3 point = toRoot.MultiplyPoint3x4(corner);
+                    if (first) { result = new Bounds(point, Vector3.zero); first = false; }
+                    else result.Encapsulate(point);
+                }
+            }
+            return result;
+        }
         public static readonly List<Object> Generated = new List<Object>();
         public static Material Kraft, Edge, Ink, Cream, Tape, Grass, Path, Coral, Teal, Gold, Leaf, DarkLeaf;
         static Material worldText;
