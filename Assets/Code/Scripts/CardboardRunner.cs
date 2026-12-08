@@ -6,6 +6,7 @@ namespace Cardboard
     public class CardboardRunner : MonoBehaviour
     {
         public bool isPlayer;
+        [field: SerializeField] internal bool ProductionWorker { get; set; }
         public int personality;
         public Transform puppet;
         public float speed;
@@ -78,6 +79,7 @@ namespace Cardboard
             }
             var impact=!isPlayer?GetComponent<FactoryWorkerImpact>():null;
             if(impact && impact.TickReaction(dt)){velocity=Vector3.zero;speed=0;return;}
+            if (ProductionWorker) return;
             if (solo && soaked && soaked.StationWorker)
             {
                 velocity = Vector3.zero;

@@ -119,6 +119,8 @@ namespace Cardboard
         GameObject carried;
         internal Transform HeldGear => HasPart && carried ? carried.transform : null;
         [SerializeField] FactoryItemInventory itemInventory;
+        [SerializeField] CardboardRunner[] productionWorkers = System.Array.Empty<CardboardRunner>();
+        internal bool SewerToolsEquipped => MultiplayerPrototype || !itemInventory || itemInventory.SewerToolsEquipped;
         FactorySound sound;
         Vector3 pressHome,gateHome;
 
@@ -252,29 +254,36 @@ namespace Cardboard
         }
         internal CardboardRunner FindWitness(Vector3 position)
         {
-            if(!crowd || crowd.runners==null)return null;
-            Vector3 eyes=position+Vector3.up*1.5f;
-            CardboardRunner chosen=null;float nearest=5.5f;
-            foreach(var worker in crowd.runners)
-            {
-                if(!worker || worker.isPlayer || worker.IsTackDown || !worker.gameObject.activeInHierarchy)continue;
-                float distance=Vector3.Distance(worker.transform.position,eyes);
-                if(distance>=nearest || Physics.Linecast(worker.transform.position+Vector3.up*1.7f,eyes,1<<8,QueryTriggerInteraction.Ignore))continue;
-                chosen=worker;nearest=distance;
-            }
-            return chosen;
+            return FindObserver(position + Vector3.up * 1.5f, true);
         }
+
         public CardboardRunner NearestWorker()
         {
-            if(!crowd || crowd.runners==null || !CardboardRunner.Player)return null;
-            CardboardRunner chosen=null;float nearest=float.PositiveInfinity;
-            foreach(var worker in crowd.runners)
-            {
-                if(!worker || worker.isPlayer || worker.IsTackDown || !worker.gameObject.activeInHierarchy)continue;
-                float distance=(worker.transform.position-CardboardRunner.Player.transform.position).sqrMagnitude;
-                if(distance<nearest){nearest=distance;chosen=worker;}
-            }
+            return CardboardRunner.Player ? FindObserver(CardboardRunner.Player.transform.position, false) : null;
+        }
+
+        CardboardRunner FindObserver(Vector3 position, bool requireSight)
+        {
+            CardboardRunner chosen = null;
+            float nearest = requireSight ? 5.5f * 5.5f : float.PositiveInfinity;
+            if (crowd && crowd.runners != null) Compare(crowd.runners, 1 << 8);
+            if (!MultiplayerPrototype) Compare(productionWorkers, ~((1 << 9) | (1 << CardboardMarkerHand.HandLayer)));
             return chosen;
+
+            void Compare(System.Collections.Generic.IList<CardboardRunner> workers, int occlusionMask)
+            {
+                for (int i = 0; i < workers.Count; i++)
+                {
+                    var worker = workers[i];
+                    if (!worker || worker.isPlayer || worker.IsTackDown || !worker.gameObject.activeInHierarchy) continue;
+                    var feet = worker.transform.position;
+                    float distance = (feet - position).sqrMagnitude;
+                    if (distance >= nearest || requireSight && Physics.Linecast(feet + Vector3.up * 1.7f,
+                        position, occlusionMask, QueryTriggerInteraction.Ignore)) continue;
+                    chosen = worker;
+                    nearest = distance;
+                }
+            }
         }
         public void TickFaults(float dt)
         {

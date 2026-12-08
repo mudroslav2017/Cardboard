@@ -15,7 +15,9 @@ namespace Cardboard
         public void ResetShift()
         {
             suspicious.Clear();var pool=new List<CardboardRunner>();
-            foreach(var worker in workers)if(worker && !worker.isPlayer)pool.Add(worker);
+            bool coop = game && game.MultiplayerPrototype;
+            foreach(var worker in workers)
+                if(worker && !worker.isPlayer && !(coop && worker.ProductionWorker))pool.Add(worker);
             for(int i=pool.Count-1;i>0;i--){int j=Random.Range(0,i+1);var swap=pool[i];pool[i]=pool[j];pool[j]=swap;}
             for(int i=0;i<(pool.Count+1)/2;i++)suspicious.Add(pool[i]);
             foreach(var person in people)if(person)person.SetState(FactoryFaceState.Normal);

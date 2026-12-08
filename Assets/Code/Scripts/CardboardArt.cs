@@ -6,13 +6,20 @@ namespace Cardboard
     // All shapes are cut from thick, double-sided sheets. No imported art is required.
     public static class CardboardArt
     {
-        internal static Bounds MeshBounds(Transform root)
+        internal static bool IsVisibleChild(Transform child, Transform root)
+        {
+            for (var node = child; node != root; node = node.parent)
+                if (!node.gameObject.activeSelf) return false;
+            return true;
+        }
+
+        internal static Bounds MeshBounds(Transform root, bool includeInactiveRoot = false)
         {
             var result = new Bounds();
             bool first = true;
-            foreach (var filter in root.GetComponentsInChildren<MeshFilter>())
+            foreach (var filter in root.GetComponentsInChildren<MeshFilter>(includeInactiveRoot))
             {
-                if (!filter.sharedMesh) continue;
+                if (!filter.sharedMesh || includeInactiveRoot && !IsVisibleChild(filter.transform, root)) continue;
                 var toRoot = root.worldToLocalMatrix * filter.transform.localToWorldMatrix;
                 var bounds = filter.sharedMesh.bounds;
                 for (int i = 0; i < 8; i++)

@@ -20,8 +20,12 @@ namespace Cardboard
         readonly float[] emphasis = new float[Capacity];
         MaterialPropertyBlock outlineProperties;
         Transform equipped;
+        Transform sewerPreview;
         int selected = -1, equippedSlot = -1;
-        float hideProgress;
+        int surfaceSelection;
+        bool sewerKit;
+        float hideProgress, markerSlide;
+        internal bool SewerToolsEquipped => !sewerKit || selected == 0;
 
         internal readonly struct Item
         {
@@ -45,9 +49,10 @@ namespace Cardboard
             var game = view.game;
             if (!game || game.MultiplayerPrototype) return;
             SyncEquippedItem(game);
+            RefreshSewerKit(game);
             var keyboard = Keyboard.current;
             if (keyboard == null || !keyboard.anyKey.wasPressedThisFrame || !view.Visible || hideProgress > 0f ||
-                game.CaptureActive || CardboardMarker.DrawingMode || HideDuringActivity(game)) return;
+                game.CaptureActive || game.RatActionActive || CardboardMarker.DrawingMode || HideDuringActivity(game)) return;
             if (keyboard.digit1Key.wasPressedThisFrame) Select(0);
             else if (keyboard.digit2Key.wasPressedThisFrame) Select(1);
             else if (keyboard.digit3Key.wasPressedThisFrame) Select(2);
@@ -64,18 +69,9 @@ namespace Cardboard
             if (equippedSlot < 0 && (equipped || game.HandsBusy)) return;
 
             int previousSlot = equippedSlot;
-            if (previousSlot >= 0)
-            {
-                var previous = DescribeHeldItem(game);
-                items[previousSlot] = previous;
-                savedGrip[previousSlot] = Quaternion.Inverse(lens.rotation) * equipped.rotation;
-                previous.Stow?.Invoke();
-                equipped.gameObject.SetActive(false);
-                equipped = null;
-                equippedSlot = -1;
-            }
+            StowEquipped(game, lens);
             selected = slot;
-            if (slot == previousSlot || !items[slot].Available) return;
+            if (slot == previousSlot || sewerKit && slot == 0 || !items[slot].Available) return;
 
             var incoming = items[slot];
             if (!incoming.Object.IsChildOf(lens))
@@ -100,6 +96,42 @@ namespace Cardboard
             }
             equipped = incoming.Object;
             equippedSlot = slot;
+        }
+
+        void StowEquipped(CardboardFactoryGame game, Transform lens)
+        {
+            if (equippedSlot < 0 || !equipped || !lens) return;
+            var item = DescribeHeldItem(game);
+            if (!item.Object) return;
+            items[equippedSlot] = item;
+            savedGrip[equippedSlot] = Quaternion.Inverse(lens.rotation) * equipped.rotation;
+            item.Stow?.Invoke();
+            equipped.gameObject.SetActive(false);
+            equipped = null;
+            equippedSlot = -1;
+        }
+
+        void RefreshSewerKit(CardboardFactoryGame game)
+        {
+            bool underground = game.ratHunt && CardboardRunner.Player && CardboardRunner.Player.InSewer;
+            if (sewerKit == underground) return;
+            sewerKit = underground;
+            if (sewerKit)
+            {
+                surfaceSelection = selected;
+                StowEquipped(game, game.ActionLens);
+                selected = 0;
+                if (!sewerPreview)
+                {
+                    sewerPreview = CardboardArt.Group("Sewer tool kit preview", slots[0], Vector3.zero);
+                    sewerPreview.gameObject.layer = FactoryInventorySlot.Layer;
+                    CreatePreview(game.ratHunt.grabber, sewerPreview, new Vector3(.20f, .05f, -.34f), .45f);
+                    CreatePreview(game.ratHunt.basket, sewerPreview, new Vector3(-.23f, -.04f, -.34f), .43f);
+                }
+            }
+            else if (selected == 0) selected = surfaceSelection;
+            if (sewerPreview) sewerPreview.gameObject.SetActive(sewerKit);
+            if (previews[0]) previews[0].gameObject.SetActive(!sewerKit);
         }
 
         static Transform HeldObject(CardboardFactoryGame game)
@@ -138,9 +170,9 @@ namespace Cardboard
             }
             if (!held || equippedSlot >= 0) return;
 
-            int slot = selected >= 0 && !items[selected].Available
-                ? selected
-                : Array.FindIndex(items, item => !item.Available);
+            int first = sewerKit ? 1 : 0;
+            int slot = selected >= first && !items[selected].Available ? selected :
+                Array.FindIndex(items, first, item => !item.Available);
             if (slot < 0) return;
             var item = DescribeHeldItem(game);
             if (!item.Available) return;
@@ -153,7 +185,7 @@ namespace Cardboard
         {
             if (equippedSlot < 0 || !equipped) return;
             ClearPreview(equippedSlot);
-            previews[equippedSlot] = CreatePreview(equipped, slots[equippedSlot]);
+            previews[equippedSlot] = CreatePreview(equipped, slots[equippedSlot], new Vector3(0f, .05f, -.34f), .82f);
         }
 
         void RemoveItem(int index)
@@ -177,13 +209,15 @@ namespace Cardboard
             }
             equipped = null;
             selected = equippedSlot = -1;
-            hideProgress = 0f;
+            sewerKit = false;
+            if (sewerPreview) sewerPreview.gameObject.SetActive(false);
+            hideProgress = markerSlide = 0f;
         }
 
-        static bool HideDuringActivity(CardboardFactoryGame game) => game.PlayerBlocked || game.RatActionActive ||
+        static bool HideDuringActivity(CardboardFactoryGame game) => game.PlayerBlocked ||
             (game.production && game.production.Processing) ||
             (game.craneJob && game.craneJob.HoldsPlayer) || (game.kitchen && game.kitchen.UsingCookingTools) ||
-            (CardboardRunner.Player && CardboardRunner.Player.InSewer);
+            (game.RatActionActive && !(CardboardRunner.Player && CardboardRunner.Player.InSewer));
 
         void LateUpdate()
         {
@@ -201,14 +235,15 @@ namespace Cardboard
             const float depth = .65f;
             float halfHeight = depth * Mathf.Tan(view.overlay.fieldOfView * Mathf.Deg2Rad * .5f);
             float halfWidth = halfHeight * view.lens.aspect;
-            float size = Mathf.Min(halfHeight * .245f, halfWidth / 4.65f);
+            float size = Mathf.Min(halfHeight * .245f, halfWidth / 4.65f) * .75f;
+            markerSlide = Mathf.MoveTowards(markerSlide, CardboardMarker.DrawingMode ? 1f : 0f, Time.unscaledDeltaTime / .32f);
+            float markerShift = halfWidth * .25f * (1f - BackRemainder(markerSlide));
             float gather = Mathf.InverseLerp(0f, .52f, hideProgress);
             float flight = Mathf.InverseLerp(.52f, 1f, hideProgress);
-            float back = gather - 1f;
-            float spread = -back * back * (2.05f * back + 1.05f);
+            float spread = BackRemainder(gather);
             float anticipation = Mathf.Sin(Mathf.PI * Mathf.Clamp01(flight / .42f)) * size * .43f;
             float drop = halfHeight * .83f * flight * flight * flight;
-            row.localPosition = new Vector3(0, -halfHeight + size * .82f + halfHeight * .038f + anticipation - drop, depth)
+            row.localPosition = new Vector3(-markerShift, -halfHeight + size * .82f + halfHeight * .038f + anticipation - drop, depth)
                 + view.InertialOffset;
             row.localRotation = Quaternion.Euler(20f + view.InertialTilt.x, view.InertialTilt.y, view.InertialTilt.z);
             outlineProperties ??= new MaterialPropertyBlock();
@@ -226,6 +261,12 @@ namespace Cardboard
             }
         }
 
+        static float BackRemainder(float progress)
+        {
+            float back = progress - 1f;
+            return -back * back * (2.05f * back + 1.05f);
+        }
+
         void ClearPreview(int index)
         {
             if (!previews[index]) return;
@@ -234,18 +275,19 @@ namespace Cardboard
             previews[index] = null;
         }
 
-        static Transform CreatePreview(Transform item, Transform slot)
+        static Transform CreatePreview(Transform item, Transform slot, Vector3 position, float size)
         {
-            var holder = CardboardArt.Group("Inventory item preview", slot, new Vector3(0f, .05f, -.34f));
+            var holder = CardboardArt.Group("Inventory item preview", slot, position);
             holder.gameObject.layer = FactoryInventorySlot.Layer;
             var model = CardboardArt.Group("Item meshes", holder, Vector3.zero);
             holder.localRotation = Quaternion.Euler(12, -16, 0);
-            var bounds = CardboardArt.MeshBounds(item);
+            var bounds = CardboardArt.MeshBounds(item, includeInactiveRoot: true);
             model.localPosition = -bounds.center;
-            holder.localScale = Vector3.one * (.82f / Mathf.Max(.01f, bounds.size.x, bounds.size.y, bounds.size.z));
-            foreach (var filter in item.GetComponentsInChildren<MeshFilter>())
+            holder.localScale = Vector3.one * (size / Mathf.Max(.01f, bounds.size.x, bounds.size.y, bounds.size.z));
+            foreach (var filter in item.GetComponentsInChildren<MeshFilter>(true))
             {
-                if (!filter.sharedMesh || !filter.TryGetComponent(out MeshRenderer source) || !source.enabled) continue;
+                if (!CardboardArt.IsVisibleChild(filter.transform, item) || !filter.sharedMesh ||
+                    !filter.TryGetComponent(out MeshRenderer source) || !source.enabled) continue;
                 var local = item.worldToLocalMatrix * filter.transform.localToWorldMatrix;
                 var part = CardboardArt.Group(filter.name, model, local.GetPosition());
                 part.gameObject.layer = FactoryInventorySlot.Layer;

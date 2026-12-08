@@ -33,7 +33,8 @@ namespace Cardboard
         bool ActiveGameplay => game && game.State == FactoryState.Working && !game.PlayerBlocked &&
             !game.IntroActive && !game.CaptureActive;
         bool ToolsAvailable => ActiveGameplay && !game.CameraOverride && !CardboardMarker.DrawingMode &&
-            !game.HandsBusy && !game.HasPart && (!game.R82C4916Item || !game.R82C4916Item.Drawn) && !Delivered;
+            !game.HandsBusy && !game.HasPart && (!game.R82C4916Item || !game.R82C4916Item.Drawn) && !Delivered &&
+            (!InSewer || game.SewerToolsEquipped);
         bool started;
         string feedback;
         float feedbackUntil, snapshotTime;
@@ -286,7 +287,7 @@ namespace Cardboard
             bool atHatch = focus && focus.action == FactoryAction.SewerAccess;
             bool showTask = started && (!Delivered || showingFeedback);
             bool showAim = !CardboardMarker.DrawingMode && (!game.R82C4916Item || !game.R82C4916Item.Drawn) &&
-                (InSewer || atHatch || CanDeliver && focus &&
+                (InSewer && game.SewerToolsEquipped || atHatch || CanDeliver && focus &&
                 focus.action == FactoryAction.RatDelivery);
             if (!showTask && !showAim) return;
 

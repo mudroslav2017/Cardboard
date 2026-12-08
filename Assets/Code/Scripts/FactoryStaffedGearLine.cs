@@ -22,6 +22,29 @@ namespace Cardboard
         sealed class Operator
         {
             public Transform root, puppet, hands;
+            CharacterController controller;
+            CardboardRunner worker;
+            FactoryWorkerImpact reaction;
+            FactorySoakedCardboard wet;
+
+            internal bool Interrupted => worker && worker.IsTackDown || reaction && reaction.Reacting || wet && wet.IsWet;
+
+            internal void Bind()
+            {
+                controller = root.GetComponent<CharacterController>();
+                worker = root.GetComponent<CardboardRunner>();
+                reaction = root.GetComponent<FactoryWorkerImpact>();
+                wet = root.GetComponent<FactorySoakedCardboard>();
+            }
+
+            internal void Move(Vector3 feet, bool reset)
+            {
+                var world = root.parent.TransformPoint(feet);
+                if (reset && worker) worker.PlaceAtWorkAnchor(world, true);
+                else if (controller && controller.enabled)
+                    controller.Move(Vector3.ClampMagnitude(world - root.position, Time.deltaTime * 4.5f));
+                else root.position = world;
+            }
         }
 
         sealed class Handoff
@@ -39,10 +62,14 @@ namespace Cardboard
         bool running;
 
         bool Working => !game.MultiplayerPrototype && !game.MenuActive && !game.FilmActive &&
-            !game.CaptureActive && !game.Ended && CardboardRunner.Player && crane.InHall(CardboardRunner.Player.transform.position);
+            !game.CaptureActive && !game.Ended && !press.Interrupted && !lathe.Interrupted && !drill.Interrupted &&
+            CardboardRunner.Player && crane.InHall(CardboardRunner.Player.transform.position);
 
         void Awake()
         {
+            press.Bind();
+            lathe.Bind();
+            drill.Bind();
             cutterHome = models.LatheCutter.localPosition;
             quillHome = models.DrillQuill.localPosition;
             spindleHome = models.LatheRotor.localRotation;
@@ -81,9 +108,9 @@ namespace Cardboard
             models.LatheCutter.localPosition = cutterHome;
             models.LatheRotor.localRotation = spindleHome;
             models.DrillQuill.SetLocalPositionAndRotation(quillHome, quillRotation);
-            PoseOperator(press, AtAisle(models.Stock.position), models.Stock.position);
-            PoseOperator(lathe, transform.InverseTransformPoint(models.LatheOperator.position), models.LatheSocket.position);
-            PoseOperator(drill, AtAisle(models.DrillSocket.position), models.DrillSocket.position);
+            PoseOperator(press, AtAisle(models.Stock.position), models.Stock.position, reset: true);
+            PoseOperator(lathe, transform.InverseTransformPoint(models.LatheOperator.position), models.LatheSocket.position, reset: true);
+            PoseOperator(drill, AtAisle(models.DrillSocket.position), models.DrillSocket.position, reset: true);
         }
 
         void OnDisable()
@@ -244,9 +271,9 @@ namespace Cardboard
 
         Vector3 AtAisle(Vector3 world) => new Vector3(Aisle, 0f, transform.InverseTransformPoint(world).z);
 
-        static void PoseOperator(Operator actor, Vector3 feet, Vector3 look, float steps = 0f)
+        static void PoseOperator(Operator actor, Vector3 feet, Vector3 look, float steps = 0f, bool reset = false)
         {
-            actor.root.localPosition = feet;
+            actor.Move(feet, reset);
             Face(actor, look);
             float step = steps * Mathf.PI * 2f;
             actor.puppet.SetLocalPositionAndRotation(Vector3.up * (.045f * Mathf.Abs(Mathf.Sin(step))),

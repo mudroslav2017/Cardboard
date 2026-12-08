@@ -117,7 +117,7 @@ namespace Cardboard
             float basketMove = good ? Ease(time, GripTime, LiftTime) * (1 - Ease(time, LandTime, EndTime)) : 0;
             float settle = Ease(time, 0, GripTime);
             hunt.basket.SetLocalPositionAndRotation(Vector3.Lerp(
-                Vector3.Lerp(basketStart.position, basketRest, settle), new Vector3(-.33f, -.315f, .91f), basketMove),
+                Vector3.Lerp(basketStart.position, basketRest, settle), new Vector3(-.42f, -.315f, .91f), basketMove),
                 Quaternion.Slerp(Quaternion.Slerp(basketStart.rotation, basketRotation, settle),
                     Quaternion.Euler(-28, -12, -4), basketMove));
 
@@ -249,7 +249,8 @@ namespace Cardboard
         static Quaternion SlotRotation(int index) => Quaternion.Euler(0,
             (index % 2) * 180 + Lanes[index % 5] * 5, 0);
 
-        static Quaternion Aim(Vector3 direction) => Quaternion.LookRotation(direction, Vector3.up) * Quaternion.Inverse(Shaft);
+        static Quaternion Aim(Vector3 direction) => Quaternion.Euler(0f, -18f, 0f) *
+            Quaternion.LookRotation(direction, Vector3.up) * Quaternion.Inverse(Shaft);
         static float Ease(float value, float start, float end) => Mathf.SmoothStep(0, 1, Mathf.InverseLerp(start, end, value));
     }
 }

@@ -252,10 +252,10 @@ namespace Cardboard.Editor
 
         static void BuildEquipment(FactoryRatHunt hunt, Transform view, Props props)
         {
-            hunt.grabber = Group("Claw grabber", view, new Vector3(.31f, -.346f, .54f));
+            hunt.grabber = Group("Claw grabber", view, new Vector3(.41f, -.346f, .54f));
             FactoryPropModels.Grabber(hunt);
 
-            hunt.basket = Group("Mesh basket", view, new Vector3(-.31f, -.327f, .76f));
+            hunt.basket = Group("Mesh basket", view, new Vector3(-.41f, -.327f, .76f));
             hunt.basket.localRotation = Quaternion.Euler(-23, -8, -5);
             FactoryPropModels.Basket(hunt.basket);
             hunt.basketContents = new GameObject[3];
