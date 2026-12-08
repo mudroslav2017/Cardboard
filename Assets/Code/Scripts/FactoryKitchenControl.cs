@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace Cardboard
 {
-    public enum KitchenAction { Rat, Potato, Knife, Peeler, Board, Prep, Pan, Burner, Spatula, Pot, Serve, Bin, Bowl, Tray, SoupBurner, PotRest }
+    public enum KitchenAction { Rat, Potato, Knife, Peeler, Board, Prep, Pan, Burner, Spatula, Pot, Serve, Bin, Bowl, Tray, SoupBurner, PotRest, Bell }
 
     public sealed class FactoryKitchenControl : MonoBehaviour
     {

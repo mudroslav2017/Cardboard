@@ -75,6 +75,7 @@ namespace Cardboard
         public void TickSchedule(float dt)
         {
             if(!Gameplay || game.IntroActive || FinalLunch)return;
+            if (!game.MultiplayerPrototype && game.kitchen && game.kitchen.Service) return;
             Elapsed+=Mathf.Max(0,dt);
             if(!ordinaryStarted)
             {
@@ -106,13 +107,22 @@ namespace Cardboard
         {
             FinalLunch=true;
             if(Carrying && physicsTray)physicsTray.ReleaseTray();
-            if(cookedLunchStarted)RestoreTray();
+            if(cookedLunchStarted || !tray.gameObject.activeSelf)RestoreTray();
             State=LunchState.Ready;RefreshWorld();
             if(diners)diners.BeginFinal();
             game.PlayCaptureSound("good");
         }
         internal void BeginKitchenService(FactoryKitchenService service)
         {
+            if (!cookedLunchStarted) PrepareKitchenLunch(service);
+            if (diners) diners.ServeKitchenLunch(service);
+            game.Toast("The stew is served.", 4f);
+        }
+
+        internal void PrepareKitchenLunch(FactoryKitchenService service)
+        {
+            if (cookedLunchStarted || FinalLunch || !Gameplay) return;
+            if (Carrying && physicsTray) physicsTray.ReleaseTray();
             cookedLunchStarted=ordinaryStarted=Attended=true;
             State=LunchState.Waiting;
             ResultUntil=0;
@@ -120,8 +130,24 @@ namespace Cardboard
             RefreshWorld();
             if(diners)diners.BeginKitchenService(service);
             game.PlayCaptureSound("good");
-            game.Toast("Soup's on. The workers are going to the canteen.",6f);
+            game.Toast("The stew is ready. The workers are heading to lunch.",6f);
         }
+
+        internal bool CallKitchenLunch(FactoryKitchenService service)
+        {
+            if (!Gameplay || FinalLunch || cookedLunchStarted || !diners || diners.Active) return false;
+            if (Carrying && physicsTray) physicsTray.ReleaseTray();
+            Attended = true;
+            State = LunchState.Waiting;
+            ResultUntil = 0f;
+            tray.gameObject.SetActive(false);
+            RefreshWorld();
+            diners.BeginKitchenService(service);
+            game.Toast("Lunch bell. The workers are on their way.", 4f);
+            return true;
+        }
+
+        internal void CompleteKitchenLunch() => cookedLunchStarted = ordinaryStarted = true;
         public bool TryTake()
         {
             if(!Gameplay || State!=LunchState.Ready || game.HasPart || game.HandsBusy || game.PlayerBlocked || !CardboardRunner.Player ||

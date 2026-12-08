@@ -42,7 +42,7 @@ namespace Cardboard
         Vector2 pointer;
         bool peelerPressed;
         int prepStartedFrame;
-        bool burner, soupBurnerLit, charging, panHasCookedFood, panHasBurntFood;
+        bool burner, soupBurnerLit, charging;
         float boil, peelAngle, peelSoundAt;
         Vector3 PeelOrigin => board.transform.TransformPoint(Vector3.up * (.016f - peelingPotato.PeelBottom));
         Quaternion PeelRotation => board.transform.rotation * Quaternion.AngleAxis(peelAngle, Vector3.right);
@@ -192,7 +192,7 @@ namespace Cardboard
             ladle.Rest();
             Service.ResetService();
             if (traySoup) traySoup.SetActive(false);
-            RefreshCookingFeedback(false, false, false);
+            RefreshCookingFeedback(false, false);
         }
 
         public void ReceiveRats(int count)
@@ -362,15 +362,12 @@ namespace Cardboard
                 case KitchenAction.Knife: return "E - GRIP KNIFE";
                 case KitchenAction.Board: return HeldFood ? BoardFoodPrompt : "E - PICK UP CHOPPING BOARD";
                 case KitchenAction.Prep: return HeldFood ? BoardFoodPrompt : "E - PUT BOARD ON PREP BENCH";
-                case KitchenAction.Pan: return Held == board.Prop ? "E - TIP BOARD INTO PAN" :
-                    panHasCookedFood ? "E - PICK UP FRYING PAN  /  RAT READY" : "E - PICK UP FRYING PAN";
+                case KitchenAction.Pan: return Held == board.Prop ? "E - TIP BOARD INTO PAN" : "E - PICK UP FRYING PAN";
                 case KitchenAction.Burner:
                     if (Held == pan.Prop) return "E - SET PAN ON BURNER";
                     if (Held == board.Prop) return "E - TIP BOARD INTO PAN";
                     if (HeldFood) return "E - DROP PIECE INTO PAN";
-                    if (!burner) return "E - LIGHT BURNER";
-                    return panHasBurntFood ? "E - TURN BURNER OFF  /  FOOD BURNT" :
-                        panHasCookedFood ? "E - TURN BURNER OFF  /  RAT READY" : "E - TURN BURNER OFF";
+                    return burner ? "E - TURN BURNER OFF" : "E - LIGHT BURNER";
                 case KitchenAction.Spatula: return "E - TAKE SPATULA";
                 case KitchenAction.Pot: return HeldUtensil == ladle ? HeldPrompt(Held) :
                     Held ? "E - TIP INTO STOCKPOT" : "E - PICK UP STOCKPOT  /  " + PotStatus;
@@ -382,6 +379,7 @@ namespace Cardboard
                 case KitchenAction.Bin: return "E - DISCARD HELD PIECE";
                 case KitchenAction.Bowl: return HeldUtensil == ladle ? HeldPrompt(Held) : Service.BowlPrompt(slot);
                 case KitchenAction.Tray: return Service.TrayPrompt(slot, Held);
+                case KitchenAction.Bell: return Service.BellPrompt;
                 default: return "";
             }
         }
@@ -422,6 +420,7 @@ namespace Cardboard
                 case KitchenAction.Serve: return (Portions > 0 || Service.HasScoop) && ladle.Take(game);
                 case KitchenAction.Bowl: return Service.TakeBowl(slot);
                 case KitchenAction.Tray: return Service.SetBowlOnTray(slot, Held);
+                case KitchenAction.Bell: return Service.RingBell();
                 case KitchenAction.Bin:
                     if (!HeldFood) return false;
                     var discarded = HeldFood;
@@ -840,7 +839,7 @@ namespace Cardboard
 
         public void TickCooking(float dt)
         {
-            bool frying = false, cooked = false, scorched = false, justCooked = false;
+            bool frying = false, scorched = false, justCooked = false;
             bool panHeating = burner && pan.ReadyAtStation;
             for (int i = pieces.Count - 1; i >= 0; i--)
             {
@@ -858,7 +857,6 @@ namespace Cardboard
                     bool wasFried = piece.Fried;
                     if (panHeating) piece.Fry(dt);
                     frying |= panHeating && !piece.Burnt;
-                    cooked |= piece.Rat && piece.Fried;
                     justCooked |= piece.Rat && !wasFried && piece.Fried;
                     scorched |= piece.Burnt;
                 }
@@ -890,7 +888,7 @@ namespace Cardboard
                 }
             }
             if (justCooked) game.PlayCaptureSound("good");
-            RefreshCookingFeedback(frying, cooked, scorched);
+            RefreshCookingFeedback(frying, scorched);
         }
 
         internal void Scooped()
@@ -931,10 +929,8 @@ namespace Cardboard
             }
         }
 
-        void RefreshCookingFeedback(bool frying, bool cooked, bool scorched)
+        void RefreshCookingFeedback(bool frying, bool scorched)
         {
-            panHasCookedFood = cooked;
-            panHasBurntFood = scorched;
             burnerLamp.enabled = burner;
             soupCoals.enabled = soupBurnerLit;
             broth.gameObject.SetActive(Service.BatchCooked ? Portions > 0 : RatInPot > 0 || PotatoInPot > 0);
@@ -1004,8 +1000,10 @@ namespace Cardboard
 
         void OnGUI()
         {
-            if (!game || game.MultiplayerPrototype || !Active || KnifeHeld || CardboardMarker.DrawingMode || !Camera.main ||
-                !Preparing && Vector3.Distance(Camera.main.transform.position, transform.position) > 7f && !OwnsHeld(Held)) return;
+            var camera = Camera.main;
+            if (!game || game.MultiplayerPrototype || !Active || KnifeHeld || CardboardMarker.DrawingMode || !camera) return;
+            if (!Preparing && Event.current.type == EventType.Repaint) DrawPanStatus(camera);
+            if (!Preparing && Vector3.Distance(camera.transform.position, transform.position) > 7f && !OwnsHeld(Held)) return;
             string prompt = Preparing ? $"LMB + MOVE - PEEL  /  WHEEL - TURN  /  {Mathf.FloorToInt(peelingPotato.PeelProgress * 100f)}%  /  RMB - LEAVE" : game.FocusPrompt;
             bool kitchenFocus = game.Focus && (game.Focus.action == FactoryAction.Kitchen || game.Focus.GetComponent<FactoryKitchenFood>() ||
                 game.Focus.action == FactoryAction.Lunch);
@@ -1019,7 +1017,6 @@ namespace Cardboard
                 GUI.Label(new Rect(0, Preparing ? Screen.height * .79f : Screen.height * .54f, Screen.width, 40), prompt, promptStyle);
             if (!Preparing && !game.lunch.Carrying) GUI.Label(new Rect(Screen.width * .5f - 12, Screen.height * .5f - 14, 24, 28), "+", promptStyle);
             if (Time.time < hintUntil) GUI.Label(new Rect(0, Screen.height * .87f, Screen.width, 48), hint, promptStyle);
-            if (!Preparing && Event.current.type == EventType.Repaint) DrawPanStatus(Camera.main);
         }
 
         void DrawPanStatus(Camera camera)
@@ -1032,16 +1029,46 @@ namespace Cardboard
                     !burner && piece.FryProgress <= 0f) continue;
                 var view = camera.WorldToViewportPoint(piece.transform.position + Vector3.up * (piece.Model.bounds.extents.y + .074f));
                 if (view.z <= 0 || view.x <= 0 || view.x >= 1 || view.y <= 0 || view.y >= 1) continue;
+                var point = new Vector2(view.x * Screen.width, (1f - view.y) * Screen.height);
+                if (piece.Fried || piece.Burnt)
+                {
+                    DrawFryResult(point, piece.Burnt);
+                    continue;
+                }
                 float width = Mathf.Clamp(Screen.height * .053f, 32f, 55f);
-                var bar = new Rect(view.x * Screen.width - width * .5f, (1f - view.y) * Screen.height, width, 7f);
+                var bar = new Rect(point.x - width * .5f, point.y, width, 7f);
                 GUI.color = new Color(.12f, .08f, .055f, .95f);
                 GUI.DrawTexture(bar, Texture2D.whiteTexture);
-                GUI.color = piece.Burnt ? new Color(.94f, .31f, .18f) : piece.Fried ? new Color(.53f, .87f, .39f) : new Color(1f, .71f, .31f);
+                GUI.color = new Color(1f, .71f, .31f);
                 GUI.DrawTexture(new Rect(bar.x + 2, bar.y + 2, (bar.width - 4) * piece.FryProgress, bar.height - 4), Texture2D.whiteTexture);
-                if (piece.Fried || piece.Burnt)
-                    GUI.Label(new Rect(bar.center.x - 46, bar.y - 24, 92, 24), piece.Fried ? "READY" : "BURNT", promptStyle);
             }
             GUI.color = previous;
+        }
+
+        static void DrawFryResult(Vector2 center, bool burnt)
+        {
+            float scale = Mathf.Clamp(Screen.height / 850f, .85f, 1.6f);
+            Vector2 a = center + new Vector2(-7f, burnt ? -7f : 0f) * scale;
+            Vector2 b = center + new Vector2(burnt ? 7f : -2f, burnt ? 7f : 5f) * scale;
+            Vector2 c = center + new Vector2(burnt ? 7f : -2f, burnt ? -7f : 5f) * scale;
+            Vector2 d = center + new Vector2(burnt ? -7f : 8f, burnt ? 7f : -6f) * scale;
+
+            GUI.color = new Color(.12f, .08f, .055f, .94f);
+            DrawFryStroke(a, b, 5f * scale);
+            DrawFryStroke(c, d, 5f * scale);
+            GUI.color = burnt ? new Color(.98f, .31f, .24f) : new Color(.53f, .91f, .39f);
+            DrawFryStroke(a, b, 2.8f * scale);
+            DrawFryStroke(c, d, 2.8f * scale);
+        }
+
+        static void DrawFryStroke(Vector2 from, Vector2 to, float thickness)
+        {
+            Vector2 bearing = to - from;
+            Matrix4x4 matrix = GUI.matrix;
+            GUIUtility.RotateAroundPivot(Mathf.Atan2(bearing.y, bearing.x) * Mathf.Rad2Deg, from);
+            GUI.DrawTexture(new Rect(from.x - thickness * .3f, from.y - thickness * .5f,
+                bearing.magnitude + thickness * .6f, thickness), Texture2D.whiteTexture);
+            GUI.matrix = matrix;
         }
 
         static void RemoveObject(FactoryKitchenFood piece)

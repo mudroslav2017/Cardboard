@@ -18,7 +18,8 @@ namespace Cardboard
         {
             elevated=galleryFloor && crane;
             step=elevated ? .5f : .6f;
-            minX=galleryFloor?galleryFloor.bounds.min.x-1f:CardboardFactoryWorld.CanteenWest-.6f;
+            minX=elevated ? Mathf.Min(galleryFloor.bounds.min.x-1f,crane.WestLimit) :
+                CardboardFactoryWorld.CanteenWest-.6f;
             minZ=galleryFloor?galleryFloor.bounds.min.z-.5f:CardboardFactoryWorld.CanteenSouth-.6f;
             width=Mathf.CeilToInt((CardboardFactoryWorld.WorkshopEast-minX+1)/step);
             depth=Mathf.CeilToInt((CardboardFactoryWorld.WorkshopNorth+.5f-minZ)/step)+1;

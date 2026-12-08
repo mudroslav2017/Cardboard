@@ -40,6 +40,7 @@ namespace Cardboard
         internal Rigidbody Body { get; private set; }
         internal ProductionPieceStage Stage { get; private set; }
         internal bool IsLoose => !Body.isKinematic;
+        internal bool PickingUp => pickupMotion.Active;
         internal float HalfThickness => (Stage == ProductionPieceStage.Raw ? RawThickness : SheetThickness) * .5f;
 
         internal static FactoryProductionPiece Create(Transform workshopParent, Vector3 worldPosition,
@@ -220,10 +221,10 @@ namespace Cardboard
             {
                 var a = GearOutline[i];
                 var b = GearOutline[(i + 1) % GearOutline.Length];
-                Vector2 innerA = bored ? a.normalized * BoreRadius : Vector2.zero;
-                Vector2 innerB = bored ? b.normalized * BoreRadius : Vector2.zero;
                 if (bored)
                 {
+                    Vector2 innerA = a.normalized * BoreRadius;
+                    Vector2 innerB = b.normalized * BoreRadius;
                     AddFace(vertices, uv, faces, y, a, innerA, innerB, b);
                     AddFace(vertices, uv, faces, -y, b, innerB, innerA, a);
                     AddEdge(vertices, uv, edges, innerB, innerA, y);

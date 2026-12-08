@@ -196,6 +196,7 @@ namespace Cardboard
         public bool FixedView;
         public FactoryCoopPose View;
         public FactoryCoopObjectPose[] Parts;
+        public string[] WallDamage;
         public string Status, Counter;
     }
 

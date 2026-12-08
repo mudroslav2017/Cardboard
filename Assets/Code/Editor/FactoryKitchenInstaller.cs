@@ -411,8 +411,9 @@ namespace Cardboard.Editor
         {
             foreach (float side in new[] { -1f, 1f })
             {
-                Box(node, "Folded side", new Vector3(side * width * .47f, .1f, 0), new Vector3(.04f, .18f, depth), face);
-                Box(node, "Crate end lip", new Vector3(0, .104f, side * depth * .47f), new Vector3(width, .18f, .036f), face);
+                Box(node, "Folded side", new Vector3(side * width * .47f, .1f, 0), new Vector3(.04f, .18f, depth + .01f), face);
+                Box(node, "Crate end lip", new Vector3(0, .104f, side * depth * .47f),
+                    new Vector3(width * .94f - .042f, .18f, .036f), face);
                 Box(node, "Reinforced corner", new Vector3(side * width * .47f, .11f, -depth * .486f), new Vector3(.082f, .19f, .028f), trim, false);
             }
         }
@@ -504,7 +505,7 @@ namespace Cardboard.Editor
                 float angle = i * 30f;
                 var direction = Quaternion.Euler(0, angle, 0) * Vector3.forward;
                 var wall = Box(node, "Folded rim", direction * radius + Vector3.up * (height / 2),
-                    new Vector3(radius * .55f, height, .03f), shell);
+                    new Vector3(radius * .50f, height, .03f), shell);
                 wall.localRotation = Quaternion.Euler(0, angle, 0);
             }
         }

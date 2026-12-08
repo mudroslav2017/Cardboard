@@ -192,7 +192,7 @@ namespace Cardboard.Editor
                 Step(game, fried.FryDuration * .45f);
                 Check(fried.FryProgress > .4f && !fried.Fried && !fried.Burnt, "A sitting slice shows progress before it is ready.");
                 Step(game, fried.FryDuration * .55f + .18f);
-                Check(fried.Fried && fried.ReadyForPot && fried.FryProgress == 1f && kitchen.Prompt(KitchenAction.Pan).Contains("READY"),
+                Check(fried.Fried && fried.ReadyForPot && fried.FryProgress == 1f && kitchen.Prompt(KitchenAction.Pan) == "E - PICK UP FRYING PAN",
                     "One continuous roast is enough, and the pan says the rat is ready.");
                 Check(kitchen.Use(KitchenAction.Spatula) && !game.PlayerBlocked &&
                       game.objectCarry.Held.GetComponent<FactoryKitchenUtensil>().Tool == FactoryKitchenUtensil.Kind.Spatula,
@@ -254,8 +254,9 @@ namespace Cardboard.Editor
                     foreach (var piece in LooseFood(kitchen, false)) PlaceInPot(kitchen, piece, i);
                 }
                 VerifyStockpot(game, camera);
-                Check(kitchen.Portions == 10 && service.BatchCooked && Mathf.Abs(kitchen.PotatoInPot - 7) < .001f,
-                    "The stockpot finishes cooking and yields ten servings.");
+                Check(kitchen.Portions == 10 && service.BatchCooked && Mathf.Abs(kitchen.PotatoInPot - 7) < .001f &&
+                    game.lunch.diners.Active == !service.GalleryFloor,
+                    "The stockpot yields ten servings and waits for the bell in the staff gallery.");
                 Check(kitchen.Use(KitchenAction.Serve), "Take the ladle when soup is ready.");
                 var ladle = game.objectCarry.Held.GetComponent<FactoryKitchenUtensil>();
                 var bowls = kitchen.GetComponentsInChildren<FactoryKitchenControl>().Where(control => control.action == KitchenAction.Bowl)
@@ -287,16 +288,22 @@ namespace Cardboard.Editor
                     AssertServedPieces(bowls[i].transform, "Both cut ingredients visibly settle inside the bowl.", true);
                 }
                 game.Interact();
-                Check(kitchen.Portions == 0 && !game.lunch.diners.Active, "Ten filled bowls alone do not call the workers.");
-                for (int i = 0; i < bowls.Length; i++)
+                Check(kitchen.Portions == 0 && game.lunch.diners.EatingCount == 0, "Workers wait to eat until the trays are served.");
+                if (service.GalleryFloor)
+                {
+                    Check(!game.lunch.diners.Active, "Ten filled bowls do not summon the workers by themselves.");
+                    var bell = kitchen.GetComponentsInChildren<FactoryKitchenControl>().Single(control => control.action == KitchenAction.Bell);
+                    Vector3 handle = bell.transform.TransformPoint(new Vector3(0, .42f, -.34f));
+                    camera.position = handle + service.ServingForward * 1.25f + Vector3.up * .32f;
+                    Aim(camera, handle);
+                    InteractWith(game, camera, KitchenAction.Bell);
+                    VerifyServingLine(game, camera, bowls);
+                }
+                else for (int i = 0; i < bowls.Length; i++)
                 {
                     Check(bowls[i].Use() && kitchen.Use(KitchenAction.Tray, bowls.Length - 1 - i), "Pick up and plate a bowl on any empty tray.");
-                    AssertServedPieces(bowls[i].transform, "Both ingredients stay in the bowl when it is moved onto a tray.", true);
-                    Check(game.lunch.diners.Active == (i == bowls.Length - 1), "Only the last tray starts lunch.");
+                    AssertServedPieces(bowls[i].transform, "Both ingredients stay in the bowl on the tray.", true);
                 }
-                Vector3 serviceView = bowls[3].transform.position;
-                Capture(camera.GetComponent<Camera>(), serviceView + Vector3.up * 1.35f - service.ServingForward * 2.12f,
-                    serviceView, "KitchenServingTrays");
                 VerifyWorkers(game);
                 game.ResetShift();
                 Check(kitchen.RatStock == 0 && !kitchen.ratCrateContents.activeSelf &&
@@ -307,13 +314,58 @@ namespace Cardboard.Editor
             finally { Physics.simulationMode = originalSimulation; }
         }
 
+        static void VerifyServingLine(CardboardFactoryGame game, Transform camera, FactoryKitchenControl[] bowls)
+        {
+            var kitchen = game.kitchen;
+            var service = kitchen.Service;
+            var crowd = game.lunch.diners;
+            var workers = Object.FindObjectsByType<CardboardRunner>().Where(worker => !worker.isPlayer).ToArray();
+            var doors = Object.FindObjectsByType<FactoryDoor>(FindObjectsInactive.Exclude);
+            var trays = kitchen.GetComponentsInChildren<FactoryKitchenControl>().Where(control => control.action == KitchenAction.Tray).ToArray();
+            var waiting = typeof(FactoryLunchCrowd).GetProperty("WorkersInLine", Internal);
+            bool Ready(FactoryKitchenControl tray) => (bool)Call(crowd, "CanServeTray", tray.slot);
+            void RunUntil(Func<bool> ready, int frames)
+            {
+                for (int i = 0; i < frames && !ready(); i++)
+                {
+                    crowd.Tick(.04f);
+                    foreach (var worker in workers) worker.TickMovement(.04f);
+                    foreach (var door in doors) door.Tick(.04f);
+                    Physics.SyncTransforms();
+                }
+            }
+
+            RunUntil(() => (int)waiting.GetValue(crowd) == bowls.Length, 2400);
+            Check((int)waiting.GetValue(crowd) == bowls.Length && game.Mistakes == 0 && service.Plated == 0,
+                "Ten workers take empty trays and wait in a line without serving themselves. " +
+                string.Join(" | ", workers.Where(crowd.Guides).Select(worker => worker.name + " " + worker.transform.position + " " + crowd.Describe(worker))));
+            var order = trays.OrderBy(tray => (tray.transform.parent.position - (Vector3)Call(service, "QueuePlace", 0)).sqrMagnitude).ToArray();
+            for (int i = 0; i < bowls.Length; i++)
+            {
+                var previous = service.Plated;
+                RunUntil(() => Ready(order[i]), 450);
+                Check(trays.Count(Ready) == 1 && Ready(order[i]), "The next worker moves to the front of the serving line.");
+                Check(bowls[i].Use(), "Pick up one filled bowl.");
+                if (i == 0) Check(!order[1].Use() && service.Plated == 0 && game.objectCarry.Held,
+                    "The player cannot skip the person at the front of the line.");
+                var tray = order[i];
+                Vector3 target = tray.transform.TransformPoint(Vector3.up * .018f);
+                camera.position = target + service.ServingForward * 1.3f + Vector3.up * .42f;
+                Aim(camera, target);
+                InteractWith(game, camera, KitchenAction.Tray);
+                Check(service.Plated == previous + 1 && bowls[i].transform.parent == tray.transform,
+                    "The worker at the front receives exactly one bowl on the tray in their hands.");
+                AssertServedPieces(bowls[i].transform, "Both ingredients stay in the bowl on the moving tray.", true);
+            }
+        }
+
         static void VerifyGalleryLayout(FactoryKitchen kitchen, Camera camera)
         {
             var floor = kitchen.Service.GalleryFloor.bounds;
             var room = kitchen.transform.parent;
             var deck = room.parent.Find("Staff gallery deck").GetComponent<Collider>().bounds;
             var tables = room.Find("Dining tables");
-            Check(Mathf.Abs(floor.max.y - deck.max.y) < .01f && floor.max.z >= deck.min.z &&
+            Check(Mathf.Abs(floor.max.y - deck.max.y) < .01f && Mathf.Abs(floor.max.z - deck.min.z) < .002f &&
                 tables.childCount == 4 && tables.Cast<Transform>().Sum(table =>
                     table.Cast<Transform>().Count(child => child.name == "Round cardboard stool")) == 24,
                 "The kitchen deck joins the staff gallery at the same height and has four six-seat dining tables.");
@@ -412,20 +464,23 @@ namespace Cardboard.Editor
         static void VerifyWorkers(CardboardFactoryGame game)
         {
             var crowd = game.lunch.diners;
+            var guests = Object.FindObjectsByType<CardboardRunner>().Where(crowd.Guides).ToArray();
+            var workshopGuests = guests.Where(worker => crowd.workers.Contains(worker)).ToArray();
+            var simulatedWorkers = guests.Union(crowd.workers).ToArray();
             var doors = Object.FindObjectsByType<FactoryDoor>(FindObjectsInactive.Exclude);
             const float step = .04f;
             int mostEating = 0;
-            int frames = game.kitchen.Service.GalleryFloor ? 2100 : 1400;
+            int frames = game.kitchen.Service.GalleryFloor ? 2500 : 1750;
             for (int i = 0; i < frames && mostEating < FactoryKitchen.BowlsPerPot; i++)
             {
                 crowd.Tick(step);
-                foreach (var worker in crowd.workers) worker.TickMovement(step);
+                foreach (var worker in simulatedWorkers) worker.TickMovement(step);
                 foreach (var door in doors) door.Tick(step);
                 Physics.SyncTransforms();
                 mostEating = Mathf.Max(mostEating, crowd.EatingCount);
             }
             if (mostEating != FactoryKitchen.BowlsPerPot)
-                foreach (var worker in crowd.workers)
+                foreach (var worker in guests)
                 {
                     crowd.TryTarget(worker,out var next,out _);
                     Vector3 direction=Vector3.ProjectOnPlane(next-worker.transform.position,Vector3.up);
@@ -443,12 +498,12 @@ namespace Cardboard.Editor
             for (int i = 0; i < frames && crowd.Active; i++)
             {
                 crowd.Tick(step);
-                foreach (var worker in crowd.workers) worker.TickMovement(step);
+                foreach (var worker in simulatedWorkers) worker.TickMovement(step);
                 foreach (var door in doors) door.Tick(step);
                 Physics.SyncTransforms();
             }
-            Check(!crowd.Active && crowd.workers.All(worker => !game.craneJob.InHall(worker.transform.position)),
-                "The gallery diners leave the deck and return to the workshop after lunch.");
+            Check(!crowd.Active && workshopGuests.All(worker => !game.craneJob.InHall(worker.transform.position)),
+                "The workshop diners leave the gallery after lunch.");
         }
 
         static void InteractWith(CardboardFactoryGame game, Transform camera, params KitchenAction[] actions)

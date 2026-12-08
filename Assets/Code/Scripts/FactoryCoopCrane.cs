@@ -15,7 +15,11 @@ namespace Cardboard
         {
             if (!game.craneJob) return;
             craneParts = game.craneJob.PrepareCoopReplication(!host);
-            world.Crane = new FactoryCoopCraneState { Parts = new FactoryCoopObjectPose[craneParts.Length] };
+            world.Crane = new FactoryCoopCraneState
+            {
+                Parts = new FactoryCoopObjectPose[craneParts.Length],
+                WallDamage = new string[game.craneJob.BreakableWallCount]
+            };
             if (!host) return;
             for (int role = FirstGuest; role <= MaximumPlayers; role++)
             {
@@ -80,6 +84,7 @@ namespace Cardboard
             for (int i = 0; i < craneParts.Length; i++)
                 state.Parts[i] = FactoryCoopObjectPose.Read(craneParts[i]);
             game.craneJob.ReadCoopBoard(state);
+            game.craneJob.ReadCoopWalls(state.WallDamage);
         }
 
         bool ApplyCrane(FactoryCoopCraneState state)
@@ -89,6 +94,7 @@ namespace Cardboard
                 return false;
             foreach (var pose in state.Parts)
                 if (pose.Position.sqrMagnitude > 50000) return false;
+            if (!game.craneJob.ApplyCoopWalls(state.WallDamage)) return false;
             for (int i = 0; i < craneParts.Length; i++)
                 state.Parts[i].Apply(craneParts[i]);
             game.craneJob.ApplyCoopBoard(state);

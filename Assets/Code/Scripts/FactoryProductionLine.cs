@@ -41,6 +41,7 @@ namespace Cardboard
         bool HandsBusy => game.MultiplayerPrototype ? coopHands != null && coopHands.Prop > 0 : game.HandsBusy;
 
         internal bool Carrying => work == Work.InHand && piece && piece.gameObject.activeSelf;
+        internal bool HasRepairBlank => Carrying && piece.Stage == ProductionPieceStage.Raw;
         internal Transform HeldItem => Carrying ? piece.transform : null;
         internal bool HoldsPlayer => ride != Ride.None || work == Work.Cutting;
         internal bool Processing => work == Work.Rolling || work == Work.Drilling;
@@ -54,6 +55,13 @@ namespace Cardboard
         internal float WindowRadius => CuttingWindow;
         internal int StrikeResult => stroke > 0f ? strikeResult : 0;
         internal string HeldPrompt => "RMB - PUT DOWN  /  LMB - THROW";
+
+        internal bool UseRepairBlank()
+        {
+            if (game.MultiplayerPrototype || !HasRepairBlank) return false;
+            RemovePiece();
+            return true;
+        }
 
 #if UNITY_EDITOR
         public void BakeSceneObjects()
@@ -420,15 +428,9 @@ namespace Cardboard
             {
                 Vector3 start = models.Intake.position + Vector3.down * .105f;
                 Vector3 end = models.OutfeedEnd.position + Vector3.down * .054f;
-                float trip = Vector3.Distance(start, end) / BeltSpeed;
-                float beltPhase = Mathf.InverseLerp(.35f, .35f + trip, rideTime);
-                if (rideTime < .35f)
-                    rider.transform.position = Vector3.Lerp(rideOrigin, start, Mathf.SmoothStep(0f, 1f, rideTime / .35f));
-                else if (beltPhase < 1f)
-                    rider.transform.position = Vector3.Lerp(start, end, beltPhase);
-                else
-                    rider.transform.position = Vector3.Lerp(end, rideLanding, Mathf.SmoothStep(0f, 1f, (rideTime - .35f - trip) / .5f));
-                if (rideTime >= .85f + trip) EndRide();
+                float duration = .85f + Vector3.Distance(start, end) / BeltSpeed;
+                rider.transform.position = SampleBeltRide(rideOrigin, start, end, rideLanding, rideTime, duration);
+                if (rideTime >= duration) EndRide();
                 return;
             }
 
@@ -441,8 +443,7 @@ namespace Cardboard
                 models.LatheRotor.Rotate(Vector3.up, Mathf.Lerp(390f, 1250f, acceleration) * dt, Space.Self);
                 Vector3 spindle = models.LatheSocket.position;
                 Vector3 outward = -transform.right;
-                Vector3 radial = Quaternion.AngleAxis(windingAngle, models.LatheRotor.up) * (Vector3.up * .65f);
-                rider.transform.position = Vector3.Lerp(rideOrigin, spindle + outward * .45f + radial,
+                rider.transform.position = Vector3.Lerp(rideOrigin, spindle + SpindleOrbit(models.LatheRotor.up, outward, windingAngle),
                     Mathf.SmoothStep(0f, 1f, rideTime / .3f));
                 PoseCrumple(Quaternion.AngleAxis(windingAngle, Vector3.forward), acceleration * .65f);
                 if (rideTime < 1.35f) return;
@@ -471,9 +472,22 @@ namespace Cardboard
         {
             if (!rider.puppet) return;
             rider.puppet.localPosition = Vector3.Lerp(puppetHome, new Vector3(0f, -.1f, .08f), amount);
-            rider.puppet.localScale = Vector3.Scale(puppetScale, Vector3.Lerp(Vector3.one, new Vector3(.47f, .33f, .64f), amount));
+            rider.puppet.localScale = Vector3.Scale(puppetScale, CrumpledScale(amount));
             rider.puppet.localRotation = rotation;
         }
+
+        internal static Vector3 SampleBeltRide(Vector3 origin, Vector3 start, Vector3 end, Vector3 landing, float time, float duration)
+        {
+            if (time < .35f) return Vector3.Lerp(origin, start, Mathf.SmoothStep(0f, 1f, time / .35f));
+            if (time < duration - .5f) return Vector3.Lerp(start, end, Mathf.InverseLerp(.35f, duration - .5f, time));
+            return Vector3.Lerp(end, landing, Mathf.SmoothStep(0f, 1f, (time - duration + .5f) / .5f));
+        }
+
+        internal static Vector3 SpindleOrbit(Vector3 axis, Vector3 outward, float angle) =>
+            outward * .45f + Quaternion.AngleAxis(angle, axis) * (Vector3.up * .65f);
+
+        internal static Vector3 CrumpledScale(float amount) =>
+            Vector3.Lerp(Vector3.one, new Vector3(.47f, .33f, .64f), amount);
 
         void EndRide()
         {
@@ -537,7 +551,8 @@ namespace Cardboard
 
             bool timing = LatheRunning;
             if (!game.MultiplayerPrototype && (timing || game.Focus == latheMount || game.Focus == latheButton)) return;
-            if (!timing && (game.PlayerBlocked || (!Carrying && !NearStations()))) return;
+            bool repairFocus = game.Focus && game.Focus.action == FactoryAction.WorkerRepair;
+            if (!timing && (game.PlayerBlocked || (!repairFocus && !Carrying && !NearStations()))) return;
             float scale = Mathf.Min(Screen.width / 1080f, Screen.height / 660f);
             if (scale <= 0f) return;
             var oldMatrix = GUI.matrix;
@@ -575,7 +590,7 @@ namespace Cardboard
             {
                 Fill(new Rect(width * .5f - 1f, height * .5f - 1f, 2f, 2f), paper);
                 var focus = game.Focus;
-                string label = focus && focus.action == FactoryAction.Production ? game.FocusPrompt : Carrying ? HeldPrompt : "";
+                string label = repairFocus || focus && focus.action == FactoryAction.Production ? game.FocusPrompt : Carrying ? HeldPrompt : "";
                 if (!string.IsNullOrEmpty(label))
                 {
                     var rect = new Rect((width - 420f) * .5f, height * .5f + 21f, 420f, 32f);

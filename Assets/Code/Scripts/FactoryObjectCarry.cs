@@ -13,6 +13,7 @@ namespace Cardboard
         Quaternion gripRotation;
         Vector3 localCenter;
         FactoryStapler stapler;
+        internal bool HoldingStapler => stapler;
         internal FactoryWaterTool HeldWaterTool { get; private set; }
         internal FactoryGearLauncher HeldLauncher { get; private set; }
         int pickupFrame;

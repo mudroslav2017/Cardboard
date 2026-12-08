@@ -18,8 +18,7 @@ namespace Cardboard
         public bool Fried => !Burnt && fryTime >= FryDuration;
         public bool ReadyForPot => Sliced && Peeled && !Burnt && (!Rat || Fried);
         public FactoryPhysicsProp Prop { get; private set; }
-        public string PickupPrompt => Burnt ? "E - PICK UP BURNT PIECE" : Rat && Fried ? "E - PICK UP COOKED RAT" :
-            Dusty ? "E - PICK UP DUSTY PIECE" : "E - PICK UP " + (Rat ? "RAT PIECE" : "POTATO");
+        public string PickupPrompt => Dusty ? "E - PICK UP DUSTY PIECE" : "E - PICK UP " + (Rat ? "RAT PIECE" : "POTATO");
         public float FryDuration { get; private set; }
         public float FryProgress => Mathf.Clamp01(fryTime / FryDuration);
         public bool FitsLadle { get; private set; }

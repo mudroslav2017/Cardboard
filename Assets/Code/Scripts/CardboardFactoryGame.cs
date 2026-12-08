@@ -414,6 +414,7 @@ namespace Cardboard
                 if(kitchen && kitchen.KnifeHeld && (!MultiplayerPrototype || CoopLocalKitchen))return "";
                 if(Focus && Focus.TryGetComponent(out FactoryKitchenControl kitchenControl))return kitchenControl.Prompt;
                 if(Focus && Focus.action==FactoryAction.Production && !string.IsNullOrEmpty(Focus.prompt))return Focus.prompt;
+                if(Focus && Focus.action==FactoryAction.WorkerRepair)return Focus.prompt;
                 if (Focus && Focus.action == FactoryAction.PackPallet && !carryingGear &&
                     Focus.GetComponentInParent<FactoryPalletAssembly>() is { } assembly) return assembly.WaitingPrompt;
                 if(production && production.Carrying && (!MultiplayerPrototype || CoopLocalProduction))return production.HeldPrompt;
@@ -439,6 +440,8 @@ namespace Cardboard
         bool CanUseWithBusyHands(FactoryInteractable target) =>
             target.action==FactoryAction.Lunch || target.action==FactoryAction.Door ||
             target.action==FactoryAction.Production && production && production.Carrying ||
+            target.action==FactoryAction.WorkerRepair &&
+                ((production && production.HasRepairBlank) || (objectCarry && objectCarry.HoldingStapler)) ||
             target.action==FactoryAction.Kitchen && target.TryGetComponent(out FactoryKitchenControl control) && control.AcceptsHeld;
 
         public void Interact()
@@ -509,6 +512,9 @@ namespace Cardboard
                     break;
                 case FactoryAction.Production:
                     if (production && production.Use(Focus, CardboardRunner.Player)) Focus = null;
+                    break;
+                case FactoryAction.WorkerRepair:
+                    if (Focus.TryGetComponent(out FactoryWorkerRepair repair)) repair.ApplyCardboard(this);
                     break;
                 case FactoryAction.WaterTool:
                     if (objectCarry && Focus.TryGetComponent(out FactoryWaterTool waterTool) && objectCarry.TakeWaterTool(waterTool))

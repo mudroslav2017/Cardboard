@@ -28,6 +28,7 @@ namespace Cardboard
         Vector3 flightVelocity;
 
         internal Rigidbody Body { get; private set; }
+        internal static Mesh StapleMesh => shape ? shape : (shape = BuildShape());
 
         internal static FactoryStapleProjectile Launch(Vector3 position, Quaternion heading, Material material,
             Collider stapler, CardboardRunner owner)
@@ -47,8 +48,7 @@ namespace Cardboard
             var shot = new GameObject("Flying staple");
             shot.transform.SetPositionAndRotation(position, heading);
             if (solo) shot.transform.localScale = Vector3.one * SoloScale;
-            if (!shape) shape = BuildShape();
-            shot.AddComponent<MeshFilter>().sharedMesh = shape;
+            shot.AddComponent<MeshFilter>().sharedMesh = StapleMesh;
             var renderer = shot.AddComponent<MeshRenderer>();
             renderer.sharedMaterial = material;
             CardboardSurface.Configure(renderer);
@@ -114,6 +114,7 @@ namespace Cardboard
             var target = collision.collider.GetComponentInParent<FactoryWorkerImpact>();
             if (target)
             {
+                if (target.TryGetComponent(out CardboardRunner worker) && worker.Injured) return;
                 target.ReceiveStapleImpact(direction);
                 if (target.TrackStaple(gameObject))
                 {

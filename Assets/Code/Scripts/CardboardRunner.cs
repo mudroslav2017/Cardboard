@@ -15,6 +15,9 @@ namespace Cardboard
         public bool InSewer => sewerReturn;
         internal bool SewerAirborne => InSewer && characterController && characterController.enabled && !characterController.isGrounded;
         public bool IsResting => !isPlayer && (Time.time<restUntil || Time.time<paintHoldUntil);
+        internal bool HeldForDrawing => Time.time < paintHoldUntil;
+        internal FactoryWorkerRepair Repair { get; set; }
+        internal bool Injured => Repair && Repair.Active;
         float cycle, jumpHeight, jumpVelocity;
         float restUntil, nextRest, paintHoldUntil;
         System.Random restRandom;
@@ -54,7 +57,7 @@ namespace Cardboard
         public void TickMovement(float dt)
         {
             if (dt<=0) return;
-            if (IsTackDown) { velocity = Vector3.zero; speed = 0f; return; }
+            if (IsTackDown || Injured) { velocity = Vector3.zero; speed = 0f; return; }
             var factory=CardboardFactoryGame.Instance;
             var crane = isPlayer && factory ? factory.craneJob : null;
             var production = isPlayer && factory ? factory.production : null;
@@ -79,8 +82,10 @@ namespace Cardboard
             }
             var impact=!isPlayer?GetComponent<FactoryWorkerImpact>():null;
             if(impact && impact.TickReaction(dt)){velocity=Vector3.zero;speed=0;return;}
-            if (ProductionWorker) return;
-            if (solo && soaked && soaked.StationWorker)
+            bool chasing=factory && factory.State==FactoryState.Chased;
+            bool lunchGuided=!isPlayer && !chasing && diners && diners.Guides(this);
+            if (ProductionWorker && !lunchGuided) return;
+            if (solo && soaked && soaked.StationWorker && !lunchGuided)
             {
                 velocity = Vector3.zero;
                 speed = 0f;
@@ -90,9 +95,7 @@ namespace Cardboard
             }
             if(factory && (factory.Ended || (isPlayer && (factory.PlayerBlocked || factory.RatActionActive))))
             { velocity=Vector3.zero;speed=0;Pose(cycle,0);return; }
-            bool chasing=factory && factory.State==FactoryState.Chased;
-            bool lunchGuided=!isPlayer && !chasing && diners && diners.Guides(this);
-            if(lunchGuided && diners.IsEating(this))
+            if(lunchGuided && diners.AtTable(this))
             {velocity=Vector3.zero;speed=0;diners.PoseDiner(this);return;}
             Vector3 wish=Vector3.zero;
             bool party=Time.time<PartyUntil;
@@ -181,7 +184,7 @@ namespace Cardboard
                 float west=inCanteen?CardboardFactoryWorld.CanteenWest:CardboardFactoryWorld.WorkshopWest;
                 float east=inCanteen?CardboardFactoryWorld.CanteenEast:CardboardFactoryWorld.WorkshopEast;
                 if(isPlayer && factory.intro && position.z> -3.45f && position.z< -.55f && (position.x>east-.8f || factory.exitDoor.IsOpen))east+=15;
-                if (walkingCrane && (hallPhysics || walkingCrane.CanWalkThrough(position))) west = walkingCrane.WestLimit;
+                if (walkingCrane && (galleryDiner || hallPhysics || walkingCrane.CanWalkThrough(position))) west = walkingCrane.WestLimit;
                 position.x=Mathf.Clamp(position.x,west+.4f,east-.4f);
                 if (!hallPhysics)
                     position.z=Mathf.Clamp(position.z,CardboardFactoryWorld.CanteenSouth+.4f,CardboardFactoryWorld.WorkshopNorth-.4f);

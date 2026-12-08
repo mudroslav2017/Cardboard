@@ -138,7 +138,7 @@ namespace Cardboard.Editor
         {
             float width = RoomEast - RoomWest;
             float center = (RoomWest + RoomEast) * .5f;
-            float depth = RoomFront - RoomBack + .28f;
+            float depth = RoomFront - RoomBack + .229f;
             Box(room, "Staff gallery kitchen deck", new Vector3(center, -.11f, RoomBack + depth * .5f),
                 new Vector3(width, .22f, depth), floorPaper);
 
@@ -161,7 +161,7 @@ namespace Cardboard.Editor
             const float height = 2.85f;
             Material wallPaper = hall.Cast<Transform>().First(node => node.name == "Cardboard wall sheet" &&
                 Mathf.Abs(node.localPosition.z + 25.05f) < .02f).GetComponent<Renderer>().sharedMaterial;
-            Wall("Back wall", center, RoomBack, width, .22f);
+            Wall("Back wall", center, RoomBack, width - .22f, .22f);
             Wall("Left wall", RoomWest, (RoomFront + RoomBack) * .5f, .22f, RoomFront - RoomBack);
             Wall("Right wall", RoomEast, (RoomFront + RoomBack) * .5f, .22f, RoomFront - RoomBack);
 
@@ -224,10 +224,11 @@ namespace Cardboard.Editor
             void Wall(string name, float x, float z, float sizeX, float sizeZ)
             {
                 Box(walls, name, new Vector3(x, height * .5f, z), new Vector3(sizeX, height, sizeZ), wallPaper);
+                float end = sizeX > sizeZ ? -1f : 1f;
                 Box(walls, "Exposed corrugated wall edge", new Vector3(x, height, z),
-                    new Vector3(sizeX + .035f, .084f, sizeZ + .035f), edge, false);
+                    new Vector3(sizeX + .035f * end, .084f, sizeZ + .035f), edge, false);
                 Box(walls, "Folded wall cap", new Vector3(x, height + .052f, z),
-                    new Vector3(sizeX + .056f, .024f, sizeZ + .056f), paper, false);
+                    new Vector3(sizeX + .056f * end, .024f, sizeZ + .056f), paper, false);
             }
         }
 
@@ -238,18 +239,18 @@ namespace Cardboard.Editor
             Rim(table, "Folded cardboard rim", height, width, depth, edge);
             foreach (float x in new[] { -.43f, .43f })
                 foreach (float z in new[] { -.40f, .40f })
-                    Box(table, "Folded table leg", new Vector3(width * x, height * .5f, depth * z),
-                        new Vector3(.16f, height, .16f), edge);
+                    Box(table, "Folded table leg", new Vector3(width * x, (height - .13f) * .5f, depth * z),
+                        new Vector3(.16f, height - .13f, .16f), edge);
         }
 
         static void Rim(Transform table, string name, float y, float width, float depth, Material edge)
         {
             foreach (float side in new[] { -1f, 1f })
             {
-                Box(table, name, new Vector3(side * (width - .046f) * .5f, y - .045f, 0),
-                    new Vector3(.046f, .114f, depth), edge, false);
-                Box(table, name, new Vector3(0, y - .045f, side * (depth - .046f) * .5f),
-                    new Vector3(width, .114f, .046f), edge, false);
+                Box(table, name, new Vector3(side * ((width - .046f) * .5f + .012f), y - .045f, 0),
+                    new Vector3(.046f, .114f, depth - .072f), edge, false);
+                Box(table, name, new Vector3(0, y - .045f, side * ((depth - .046f) * .5f + .012f)),
+                    new Vector3(width + .024f, .114f, .046f), edge, false);
             }
         }
 

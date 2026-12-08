@@ -30,7 +30,8 @@ namespace Cardboard
         [SerializeField] Rigidbody truck;
         [SerializeField] Transform dock, tunnel;
         [SerializeField] BoxCollider trailerZone;
-        [SerializeField] FactoryCraneImpact truckDamage, partitionDamage;
+        [SerializeField] FactoryCraneImpact truckDamage;
+        [SerializeField] FactoryCraneWall[] breakableWalls = System.Array.Empty<FactoryCraneWall>();
         [SerializeField] FactoryForklift forklift;
 
         enum TruckPhase { Parked, Dispatching, Departing, Reversing }
@@ -43,7 +44,7 @@ namespace Cardboard
         float hatchElapsed;
         bool enteringHatch;
         const float HatchDuration = 1.85f;
-        const float OverloadHold = .16f;
+        const float OverloadHold = 1f;
         bool operating, waitForInteractRelease, releaseLoad, resetLoad, attemptedLanding, landingFault;
         FactoryCraneLoad activeLoad, releasedLoad;
         float railInput, slewInput, hoistInput, precision;
@@ -82,6 +83,12 @@ namespace Cardboard
         public float WestLimit => westBoundary.position.x;
         public Vector3 RecoveryPoint => hallRecovery.position;
 
+        internal void SendProductionWorkersToLunch(System.Collections.Generic.List<CardboardRunner> workers)
+        {
+            foreach (var line in staffedLines)
+                if (line && line.isActiveAndEnabled) line.SendOperatorsToLunch(workers);
+        }
+
         void Awake()
         {
             if (!hoistLine) hoistLine = GetComponentInChildren<FactoryCraneCable>(true);
@@ -93,6 +100,7 @@ namespace Cardboard
             }
             startRail = chassis.localPosition.x;
             startSlew = slew.localRotation;
+            foreach (var wall in breakableWalls) wall.BindToCrane(this);
         }
 
         public void ResetJob()
@@ -112,7 +120,7 @@ namespace Cardboard
             deliveries = 0;
             faultDelay = 0f;
             truckDamage.Restore();
-            partitionDamage.Restore();
+            foreach (var wall in breakableWalls) wall.Restore();
             releasedLoad = null;
             ClearActiveLoad();
             RestoreLoad(load);
@@ -462,6 +470,22 @@ namespace Cardboard
             boardCount.text = state.Counter;
         }
 
+        internal int BreakableWallCount => breakableWalls.Length;
+
+        internal void ReadCoopWalls(string[] damage)
+        {
+            for (int i = 0; i < breakableWalls.Length; i++)
+                damage[i] = breakableWalls[i].DamageState;
+        }
+
+        internal bool ApplyCoopWalls(string[] damage)
+        {
+            if (damage?.Length != breakableWalls.Length) return false;
+            for (int i = 0; i < breakableWalls.Length; i++)
+                if (!breakableWalls[i].ApplyDamage(damage[i])) return false;
+            return true;
+        }
+
         void UpdateLoadGauge(float dt)
         {
             if (!operating || game.PlayerBlocked || game.CameraOverride || game.CaptureActive)
@@ -674,6 +698,36 @@ namespace Cardboard
             target.Damage(speed);
             if (attemptedLanding) landingFault = true;
             Fault(target.FaultMessage);
+        }
+
+        internal void HitWall(FactoryCraneWall wall, Collision collision)
+        {
+            if (coopReplica || !collision.rigidbody) return;
+            bool hookStrike = collision.rigidbody == hook && !CarryingLoad;
+            bool palletStrike = truckPhase == TruckPhase.Parked && activeLoad &&
+                collision.rigidbody == activeLoad.Body && !activeLoad.Spilled &&
+                (activeLoad.Attached || attemptedLanding);
+            if (!hookStrike && !palletStrike) return;
+
+            // A pallet can contact the wall at several corners in the same strike.
+            Vector3 pointSum = Vector3.zero;
+            float weight = 0f, speed = 0f;
+            Vector3 velocity = collision.relativeVelocity;
+            for (int i = 0; i < collision.contactCount; i++)
+            {
+                var contactPoint = collision.GetContact(i);
+                float normalSpeed = Mathf.Abs(Vector3.Dot(velocity, contactPoint.normal));
+                pointSum += contactPoint.point * normalSpeed;
+                weight += normalSpeed;
+                speed = Mathf.Max(speed, normalSpeed);
+            }
+            if (weight <= 0f) return;
+            Vector3 contact = pointSum / weight;
+            if (!wall.TakeImpact(contact, speed, hookStrike)) return;
+
+            if (palletStrike && attemptedLanding) landingFault = true;
+            if (FactoryFloorAudio.Instance) FactoryFloorAudio.Instance.Play(contact, speed);
+            Fault(hookStrike ? "Hit a wall with the crane hook." : "Hit a wall with the crane pallet.");
         }
 
         void Fault(string reason)

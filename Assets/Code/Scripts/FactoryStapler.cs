@@ -106,9 +106,16 @@ namespace Cardboard
                 model.SetSqueeze(Mathf.SmoothStep(0f, 1f, compression));
                 if (compression < 1f) return;
 
-                Transform muzzle = model.Muzzle;
-                FactoryStapleProjectile.Launch(muzzle.position + muzzle.forward * .078f,
-                    muzzle.rotation, staples, hitbox, CardboardRunner.Player);
+                var game = CardboardFactoryGame.Instance;
+                var target = game && !game.MultiplayerPrototype
+                    ? game.TargetForRay(new Ray(lens.position, lens.forward))
+                    : null;
+                if (!(target && target.TryGetComponent(out FactoryWorkerRepair repair) && repair.UseStapler(lens.position, staples)))
+                {
+                    Transform muzzle = model.Muzzle;
+                    FactoryStapleProjectile.Launch(muzzle.position + muzzle.forward * .078f,
+                        muzzle.rotation, staples, hitbox, CardboardRunner.Player);
+                }
                 stroke = Stroke.Opening;
             }
             else if (stroke == Stroke.Opening)
