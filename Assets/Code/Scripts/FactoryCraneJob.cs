@@ -45,6 +45,8 @@ namespace Cardboard
         bool enteringHatch;
         const float HatchDuration = 1.85f;
         const float OverloadHold = 1f;
+        const float StaffedDefectRampSeconds = 120f;
+        float staffedDefectTime;
         bool operating, waitForInteractRelease, releaseLoad, resetLoad, attemptedLanding, landingFault;
         FactoryCraneLoad activeLoad, releasedLoad;
         float railInput, slewInput, hoistInput, precision;
@@ -83,6 +85,22 @@ namespace Cardboard
         public float WestLimit => westBoundary.position.x;
         public Vector3 RecoveryPoint => hallRecovery.position;
 
+        internal float StaffedDefectProgress => staffedDefectTime / StaffedDefectRampSeconds;
+
+        internal void ResetStaffedDefectProgress() => staffedDefectTime = 0f;
+
+        void TickStaffedDefects(float dt)
+        {
+            bool working = false;
+            foreach (var line in staffedLines)
+            {
+                if (!line || !line.isActiveAndEnabled) continue;
+                if (line.RepairPending) return;
+                working |= line.Working;
+            }
+            if (working) staffedDefectTime = Mathf.Min(staffedDefectTime + dt, StaffedDefectRampSeconds);
+        }
+
         internal void SendProductionWorkersToLunch(System.Collections.Generic.List<CardboardRunner> workers)
         {
             foreach (var line in staffedLines)
@@ -105,6 +123,7 @@ namespace Cardboard
 
         public void ResetJob()
         {
+            ResetStaffedDefectProgress();
             if (!IsAvailable) return;
             foreach (var line in staffedLines) line.ResetLine();
             ReturnToWorkshop(CardboardRunner.Player);
@@ -288,6 +307,7 @@ namespace Cardboard
         void Update()
         {
             if (game.MultiplayerPrototype) return;
+            TickStaffedDefects(Time.deltaTime);
             if (!HoldsPlayer) return;
             if (game.Ended || game.CaptureActive || game.EndingBusy)
             {

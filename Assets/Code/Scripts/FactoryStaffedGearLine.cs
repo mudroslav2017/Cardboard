@@ -30,7 +30,7 @@ namespace Cardboard
 
             internal CardboardRunner Worker => worker;
             internal MeshFilter Sheet { get; private set; }
-            internal bool Interrupted => worker && (worker.IsTackDown || worker.HeldForDrawing) ||
+            internal bool Interrupted => worker && (worker.IsTackDown || worker.HeldForDrawing || worker.IsFolded) ||
                 reaction && reaction.Reacting || wet && wet.IsWet;
             internal Vector3 offset, scale = Vector3.one;
             internal Quaternion workPose = Quaternion.identity;
@@ -60,7 +60,11 @@ namespace Cardboard
                 var world = root.parent.TransformPoint(feet);
                 if (reset && worker) worker.PlaceAtWorkAnchor(world, true);
                 else if (controller && controller.enabled)
-                    controller.Move(Vector3.ClampMagnitude(world - root.position, maxStep));
+                {
+                    var displacement = Vector3.ClampMagnitude(world - root.position, maxStep);
+                    if (!worker || !worker.GuidePaperLandingMovement(displacement, Time.deltaTime))
+                        controller.Move(displacement);
+                }
                 else root.position = world;
             }
 
@@ -76,6 +80,12 @@ namespace Cardboard
                 offset = root.InverseTransformPoint(position);
                 workPose = Quaternion.Inverse(root.rotation) * rotation;
                 scale = shape;
+            }
+
+            internal void ApplyPose(Quaternion glance)
+            {
+                puppet.SetLocalPositionAndRotation(offset, workPose * glance);
+                puppet.localScale = scale;
             }
         }
 
@@ -97,11 +107,16 @@ namespace Cardboard
         bool running;
         Operator accidentOperator;
         FactoryProductionPiece accidentPiece;
-        Transform drillGesture;
+        FactoryCardboardBend drillBend;
+        Mesh drillStandingMesh, drillTear;
+        Material[] drillStandingMaterials;
+        Quaternion drillSheetRotation;
 
         bool ShiftActive => !game.MultiplayerPrototype && !game.MenuActive && !game.FilmActive &&
             !game.CaptureActive && !game.Ended && !game.IntroBusy && !game.EndingBusy;
-        bool Working => ShiftActive && !OperatorsAtLunch;
+        internal bool Working => ShiftActive && !OperatorsAtLunch;
+        internal bool RepairPending => accidentOperator != null;
+        internal float CurrentDefectChance => game.craneJob ? defectChance * game.craneJob.StaffedDefectProgress : 0f;
 
         bool OperatorsAtLunch
         {
@@ -188,7 +203,7 @@ namespace Cardboard
         {
             if (accidentOperator != null)
             {
-                if (ShiftActive && !accidentOperator.Worker.Injured) Present(accidentOperator, null);
+                if (ShiftActive && !accidentOperator.Worker.Injured) accidentOperator.ApplyPose(Quaternion.identity);
                 return;
             }
             if (!Working) return;
@@ -220,8 +235,7 @@ namespace Cardboard
                     glance = Quaternion.Euler(0f, Mathf.Clamp(yaw, -65f, 65f) * blend, -4f * blend);
                 }
             }
-            actor.puppet.SetLocalPositionAndRotation(actor.offset, actor.workPose * glance);
-            actor.puppet.localScale = actor.scale;
+            actor.ApplyPose(glance);
         }
 
         internal void ResetLine()
@@ -230,8 +244,9 @@ namespace Cardboard
             running = false;
             accidentOperator = null;
             accidentPiece = null;
-            if (drillGesture) Destroy(drillGesture.gameObject);
-            drillGesture = null;
+            RestoreDrillSheet();
+            if (drillTear) Destroy(drillTear);
+            drillTear = null;
             foreach (var actor in new[] { press, lathe, drill })
                 if (actor.Worker && actor.Worker.Repair) actor.Worker.Repair.Remove();
             foreach (var piece in workpieces)
@@ -277,7 +292,9 @@ namespace Cardboard
                     piece.gameObject.name = "Rejected cardboard";
                     yield return MovePiece(press, piece, models.Intake, .25f, Vector3.right * .75f);
                     yield return PressAccident();
-                    yield return WaitForRepair(press);
+                    yield return WaitForRepair(press, FactoryWorkerRepair.Injury.Rollers,
+                        transform.right * 1.65f + transform.forward * .85f + Vector3.up * .9f,
+                        transform.forward * 4.4f + Vector3.up * 2.6f);
                     continue;
                 }
                 yield return MovePiece(press, piece, models.Intake, .46f);
@@ -323,7 +340,9 @@ namespace Cardboard
                 {
                     BeginAccident(lathe, piece);
                     yield return LatheAccident();
-                    yield return WaitForRepair(lathe);
+                    yield return WaitForRepair(lathe, FactoryWorkerRepair.Injury.Lathe,
+                        transform.right * 1.6f + transform.forward * .45f + Vector3.up * 1.35f,
+                        transform.forward * 5.2f + transform.right * 3f);
                     continue;
                 }
                 yield return Animate(lathe, 2.35f, t =>
@@ -358,7 +377,8 @@ namespace Cardboard
                 {
                     BeginAccident(drill, piece);
                     yield return DrillAccident(piece);
-                    yield return WaitForRepair(drill);
+                    yield return WaitForRepair(drill, FactoryWorkerRepair.Injury.Drill,
+                        transform.right * .8f + Vector3.up * .32f, -transform.forward * 2.4f);
                     continue;
                 }
                 yield return Animate(drill, 1.18f, t =>
@@ -406,16 +426,21 @@ namespace Cardboard
             return output.Count < OutputLimit;
         }
 
-        bool RollDefect() => UnityEngine.Random.value < defectChance;
+        bool RollDefect()
+        {
+            float chance = CurrentDefectChance;
+            return chance >= 1f || chance > 0f && UnityEngine.Random.value < chance;
+        }
 
         void BeginAccident(Operator actor, FactoryProductionPiece piece)
         {
+            game.craneJob.ResetStaffedDefectProgress();
             accidentOperator = actor;
             accidentPiece = piece;
             if (actor.Worker.Repair) actor.Worker.Repair.Remove();
         }
 
-        IEnumerator WaitForRepair(Operator actor)
+        IEnumerator WaitForRepair(Operator actor, FactoryWorkerRepair.Injury injury, Vector3 kick, Vector3 spin)
         {
             if (accidentPiece)
             {
@@ -424,19 +449,24 @@ namespace Cardboard
                 Destroy(accidentPiece.gameObject);
             }
             accidentPiece = null;
-            actor.puppet.SetLocalPositionAndRotation(Vector3.down * .18f, Quaternion.Euler(0f, 0f, actor == drill ? -7f : 5f));
-            actor.puppet.localScale = Vector3.one;
-            FactoryWorkerRepair.Open(this, actor.Worker, actor.Sheet, cardboard, edge, actor == drill, actor == press);
-            game.Toast("Line stopped. Fit a thick cardboard blank over the tear, then fasten it with the stapler.", 8f);
-            yield return new WaitUntil(() => !actor.Worker.Injured);
-        }
-
-        internal void FinishRepair(FactoryWorkerRepair repair)
-        {
-            if (accidentOperator == null || accidentOperator.Worker.Repair != repair) return;
-            accidentOperator.Pose(Vector3.zero, Quaternion.identity);
-            accidentOperator = null;
+            actor.ApplyPose(Quaternion.identity);
+            var station = injury == FactoryWorkerRepair.Injury.Rollers ? models.OutfeedEnd :
+                injury == FactoryWorkerRepair.Injury.Lathe ? models.LatheSocket : models.DrillSocket;
+            Vector3 landing = transform.TransformPoint(AtAisle(station.position) + Vector3.right * .73f);
+            Vector3 workplace = actor.root.localPosition;
+            Quaternion facingMachine = actor.root.rotation;
+            var repair = FactoryWorkerRepair.Open(this, actor.Worker, actor.Sheet, cardboard, edge, injury, landing, kick, spin, drillTear);
+            drillTear = null;
+            game.Toast("Line stopped. Drag a thick cardboard strip across the tear, then staple both ends.", 8f);
+            yield return new WaitUntil(() => repair.Fastened && ShiftActive);
             game.PlayCaptureSound("good");
+            actor.Pose(Vector3.zero, Quaternion.identity);
+            yield return repair.StandUp(() => ShiftActive);
+            yield return Walk(actor, AtAisle(actor.root.position));
+            yield return Walk(actor, new Vector3(Aisle, workplace.y, workplace.z));
+            yield return Walk(actor, workplace);
+            actor.root.rotation = facingMachine;
+            accidentOperator = null;
             game.Toast("Worker patched. The line can run again.", 4f);
         }
 
@@ -447,22 +477,19 @@ namespace Cardboard
             Vector3 start = models.Intake.position - Vector3.up * .05f;
             Vector3 end = models.OutfeedEnd.position;
             const float Duration = 3.8f;
-            var landing = end + transform.right * Aisle - Vector3.up * (end.y - origin.y);
+            var release = end + transform.right * (Aisle - .24f) + Vector3.up * .22f;
             Quaternion flat = Quaternion.LookRotation(Vector3.up, transform.forward);
             yield return Animate(press, Duration, t =>
             {
                 float time = t * Duration;
-                Vector3 feet = FactoryProductionLine.SampleBeltRide(origin, start, end, landing, time, Duration);
+                Vector3 feet = FactoryProductionLine.SampleBeltRide(origin, start, end, release, time, Duration);
                 float lyingDown = Mathf.SmoothStep(0f, 1f, time / .35f);
                 float squashed = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.31f, .56f, t));
                 models.AnimatePress(Mathf.Max(0f, time - .35f) * 1.65f);
                 press.PoseAccident(feet, Quaternion.Slerp(standing, flat, lyingDown),
                     new Vector3(1f, Mathf.Lerp(1f, .68f, squashed), Mathf.Lerp(1f, .22f, squashed)));
             });
-            yield return Animate(press, .68f, t => press.PoseAccident(
-                Vector3.Lerp(landing, origin, t), Quaternion.Slerp(flat, standing, t),
-                Vector3.Lerp(new Vector3(1f, .68f, .22f), Vector3.one, t)));
-            press.Pose(Vector3.zero, Quaternion.identity);
+            models.AnimatePress(0f);
         }
 
         IEnumerator LatheAccident()
@@ -486,13 +513,13 @@ namespace Cardboard
             });
             models.LatheCutter.localPosition = cutterHome;
             models.LatheRotor.localRotation = spindleHome;
-            yield return Animate(lathe, .95f, t =>
+            Vector3 release = origin + transform.right * .68f + Vector3.up * .37f;
+            yield return Animate(lathe, .24f, t =>
             {
-                Vector3 position = Vector3.Lerp(last, origin, t) + Vector3.up * (1.1f * Mathf.Sin(Mathf.PI * t));
-                lathe.PoseAccident(position, Quaternion.Slerp(wound, standing, t),
-                    FactoryProductionLine.CrumpledScale(.65f * (1f - t)));
+                Vector3 position = Vector3.Lerp(last, release, t);
+                lathe.PoseAccident(position, Quaternion.Slerp(wound, standing * Quaternion.Euler(20f, 0f, 48f), t),
+                    FactoryProductionLine.CrumpledScale(Mathf.Lerp(.65f, .31f, t)));
             });
-            lathe.Pose(Vector3.zero, Quaternion.identity);
         }
 
         IEnumerator BeginCycle(Operator actor)
@@ -505,38 +532,64 @@ namespace Cardboard
 
         IEnumerator DrillAccident(FactoryProductionPiece piece)
         {
-            Vector3 start = drill.root.position + Vector3.up * .94f;
-            Vector3 contact = models.DrillSocket.position + Vector3.up * .13f;
+            drillStandingMesh = drill.Sheet.sharedMesh;
+            var renderer = drill.Sheet.GetComponent<MeshRenderer>();
+            var appearance = drill.Sheet.GetComponent<FactoryWorkerAppearance>();
+            if (appearance) appearance.FreezeExpression = true;
+            drillStandingMaterials = renderer.sharedMaterials;
+            drillSheetRotation = drill.Sheet.transform.localRotation;
+            Vector3 head = drillSheetRotation * FactoryWorkerRepair.TearCenter(drillStandingMesh.bounds, FactoryWorkerRepair.Injury.Drill);
+            drillBend = new FactoryCardboardBend(drill.Sheet);
+            drill.Sheet.GetComponent<MeshCollider>().enabled = false;
+
+            Vector3 origin = drill.root.position;
+            Quaternion standing = drill.root.rotation;
+            Vector3 start = origin + standing * head;
+            Vector3 contact = models.DrillSocket.position + Vector3.up * .085f;
             Vector3 blankHome = piece.transform.localPosition;
-            drillGesture = CardboardArt.Group("Hand under the drill", transform, Vector3.zero);
-            var hand = FactoryWorkerRepair.CreatePalm(drillGesture, cardboard, drilled: false);
-            var punched = FactoryWorkerRepair.CreatePalm(drillGesture, cardboard, drilled: true);
-            punched.gameObject.SetActive(false);
             bool hit = false;
-            yield return Animate(drill, 1.4f, t =>
+            yield return Animate(drill, 2.15f, t =>
             {
-                float reach = Mathf.SmoothStep(0f, 1f, t / .32f) * (1f - Mathf.SmoothStep(0f, 1f, (t - .61f) / .39f));
-                var palm = Vector3.Lerp(start, contact, reach);
-                var horizontal = Vector3.ProjectOnPlane(contact - start, Vector3.up);
-                var flat = Quaternion.LookRotation(Vector3.up, horizontal);
-                drillGesture.SetPositionAndRotation(palm, Quaternion.Slerp(drill.root.rotation, flat, reach));
-                piece.transform.localPosition = blankHome + Vector3.right * (.34f * Mathf.SmoothStep(0f, 1f, t / .30f));
-                float depth = Mathf.Sin(Mathf.PI * Mathf.InverseLerp(.28f, .78f, t));
-                models.DrillQuill.SetLocalPositionAndRotation(quillHome + Vector3.down * (.55f * depth),
-                    quillRotation * Quaternion.Euler(0f, t * 980f, 0f));
-                if (!hit && t >= .53f)
+                float bend = Mathf.SmoothStep(0f, 1f, t / .33f) *
+                    (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.70f, .94f, t)));
+                float struggle = Mathf.Sin(t * 40f) * bend * (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.42f, .54f, t)));
+                if (!hit && t >= .55f)
                 {
                     hit = true;
-                    hand.gameObject.SetActive(false);
-                    punched.gameObject.SetActive(true);
+                    drillTear = FactoryWorkerRepair.CreateTear(drillStandingMesh, FactoryWorkerRepair.Injury.Drill);
+                    Destroy(drillBend.Mesh);
+                    drill.Sheet.sharedMesh = drillTear;
+                    drill.Sheet.transform.localRotation = drillSheetRotation;
+                    renderer.sharedMaterials = FactoryWorkerRepair.TearMaterials(drillStandingMaterials, edge);
+                    drillBend = new FactoryCardboardBend(drill.Sheet);
                     game.PlayCaptureSound("impact");
                 }
-                float flinch = hit ? Mathf.Sin(Mathf.PI * Mathf.InverseLerp(.53f, 1f, t)) : 0f;
-                drill.Pose(Vector3.zero, Quaternion.Euler(8f * reach - 17f * flinch, 0f, 11f * flinch));
+                drillBend.Apply(-10f * bend, (94f + 13f * struggle) * bend, (7f * struggle + 5f) * bend);
+                Quaternion rotation = standing * Quaternion.Euler(0f, 5f * struggle, 2f * struggle);
+                Vector3 headTarget = Vector3.Lerp(start, contact, bend) + transform.forward * (.105f * struggle);
+                drill.PoseAccident(headTarget - rotation * drillBend.BendPoint(head), rotation, Vector3.one);
+                piece.transform.localPosition = blankHome + Vector3.right * (.34f * Mathf.SmoothStep(0f, 1f, t / .30f));
+                float depth = Mathf.Sin(Mathf.PI * Mathf.InverseLerp(.35f, .75f, t));
+                models.DrillQuill.SetLocalPositionAndRotation(quillHome + Vector3.down * (.55f * depth),
+                    quillRotation * Quaternion.Euler(0f, t * 980f, 0f));
             });
             models.DrillQuill.SetLocalPositionAndRotation(quillHome, quillRotation);
-            if (drillGesture) Destroy(drillGesture.gameObject);
-            drillGesture = null;
+            RestoreDrillSheet();
+        }
+
+        void RestoreDrillSheet()
+        {
+            if (drillBend == null) return;
+            drill.Sheet.sharedMesh = drillStandingMesh;
+            drill.Sheet.transform.localRotation = drillSheetRotation;
+            drill.Sheet.GetComponent<MeshRenderer>().sharedMaterials = drillStandingMaterials;
+            var appearance = drill.Sheet.GetComponent<FactoryWorkerAppearance>();
+            if (appearance) appearance.FreezeExpression = false;
+            drill.Sheet.GetComponent<MeshCollider>().enabled = true;
+            Destroy(drillBend.Mesh);
+            drillBend = null;
+            drillStandingMesh = null;
+            drillStandingMaterials = null;
         }
 
         IEnumerator Discard(Operator actor, FactoryProductionPiece piece)

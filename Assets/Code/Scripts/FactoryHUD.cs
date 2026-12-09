@@ -56,7 +56,7 @@ namespace Cardboard
             else
             {
                 bool drawing=CardboardMarker.DrawingMode;
-                if(!drawing)
+                if(!drawing && (!game.PaperActions || !game.PaperActions.Showing))
                 {
                     Fill(w/2-4,h/2,8,1,paper);Fill(w/2,h/2-4,1,8,paper);
                     if(!string.IsNullOrEmpty(game.FocusPrompt))

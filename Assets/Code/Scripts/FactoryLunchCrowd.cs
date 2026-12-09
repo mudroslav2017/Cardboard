@@ -139,6 +139,7 @@ namespace Cardboard
             if (service && galleryFloor && !lunch.game.MultiplayerPrototype && lunch.game.craneJob)
                 lunch.game.craneJob.SendProductionWorkersToLunch(guests);
             guests.AddRange(workers);
+            guests.RemoveAll(worker => worker && worker.IsFolded);
             if (service) guests.RemoveAll(worker => !worker || !worker.gameObject.activeInHierarchy || worker.IsTackDown);
             navigation=LunchNavigation();
             bool inspectCounter = kitchenCall == KitchenCall.Checking && !service.MealReady;
@@ -315,7 +316,7 @@ namespace Cardboard
             {
                 var diner=diners[i];
                 var worker=diner.worker;
-                if(!worker || !worker.gameObject.activeInHierarchy || worker.IsTackDown)
+                if(!worker || !worker.gameObject.activeInHierarchy || worker.IsTackDown || worker.IsFolded)
                 {
                     if (!diner.done && diner.inLine)
                     {

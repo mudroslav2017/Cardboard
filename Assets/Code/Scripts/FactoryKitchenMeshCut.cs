@@ -7,6 +7,12 @@ namespace Cardboard
     {
         const float Epsilon = .00004f;
         const float WeldDistance = .0003f;
+        static readonly Vector2[] PaperOpening =
+        {
+            new Vector2(1f, -.06f), new Vector2(.76f, .65f), new Vector2(.26f, .99f),
+            new Vector2(-.42f, .88f), new Vector2(-.91f, .48f), new Vector2(-.98f, -.24f),
+            new Vector2(-.56f, -.83f), new Vector2(.16f, -1f), new Vector2(.78f, -.63f)
+        };
 
         struct Vertex
         {
@@ -18,6 +24,227 @@ namespace Cardboard
                 normal = Vector3.LerpUnclamped(a.normal, b.normal, t).normalized,
                 uv = Vector2.LerpUnclamped(a.uv, b.uv, t)
             };
+        }
+
+        internal static Mesh TearOpening(Mesh source, Vector2 center, Vector2 radius)
+        {
+            var positions = source.vertices;
+            int[] surface = source.triangles;
+            // Keep a strip of original cardboard around the opening, including on narrow silhouettes.
+            for (int attempt = 0; attempt < 4; attempt++)
+            {
+                bool supported = true;
+                foreach (var corner in PaperOpening)
+                {
+                    var point = center + Vector2.Scale(corner, radius + Vector2.one * .028f);
+                    if (TryPaperDepth(point, positions, surface, out _)) continue;
+                    supported = false;
+                    break;
+                }
+                if (supported) break;
+                radius *= .80f;
+            }
+            var outline = new Vector2[PaperOpening.Length];
+            for (int i = 0; i < outline.Length; i++) outline[i] = center + Vector2.Scale(PaperOpening[i], radius);
+
+            var result = CutPaper(source, outline);
+            var faces = new Vector2[outline.Length];
+            Bounds bounds = source.bounds;
+            var fallbackDepth = Vector2.one * bounds.center.z + new Vector2(-.55f, .55f) * bounds.extents.z;
+            for (int i = 0; i < outline.Length; i++)
+                if (!TryPaperDepth(outline[i], positions, surface, out faces[i])) faces[i] = fallbackDepth;
+            for (int i = 0; i < outline.Length; i++)
+            {
+                int next = (i + 1) % outline.Length;
+                Vector2 a = outline[i], b = outline[next];
+                Vector2 inward = (center - (a + b) * .5f).normalized;
+                AddPaperLip(result, a, b, faces[i], faces[next], inward, Mathf.Min(radius.x, radius.y), i);
+            }
+            return BuildTornPaper(result, "Cardboard with a connected tear");
+        }
+
+        internal static Mesh TearFromEdge(Mesh source, Vector2 center, float side, float rise)
+        {
+            Bounds bounds = source.bounds;
+            float tip = bounds.center.x + side * bounds.extents.x * .08f;
+            float mouth = bounds.center.x + side * (bounds.extents.x + .08f);
+            Vector2 Point(float along, float height) =>
+                new Vector2(Mathf.Lerp(tip, mouth, along), center.y + (along - .35f) * rise + height);
+            // Narrow at the root and open at the silhouette, leaving a continuous bridge across the body.
+            var outline = new[]
+            {
+                Point(0f, 0f), Point(.19f, -.058f), Point(.42f, -.093f), Point(1f, -.148f),
+                Point(1f, .162f), Point(.48f, .120f), Point(.23f, .078f), Point(.09f, .039f)
+            };
+            if (side < 0f) System.Array.Reverse(outline);
+
+            var result = CutPaper(source, outline);
+            var positions = source.vertices;
+            var surface = source.triangles;
+            var stops = new List<float>();
+            for (int i = 0; i < outline.Length; i++)
+            {
+                Vector2 a = outline[i], b = outline[(i + 1) % outline.Length];
+                Vector2 direction = b - a;
+                Vector2 inward = new Vector2(-direction.y, direction.x).normalized;
+                // Split the lip wherever it crosses the original mesh to stop the cut at the silhouette.
+                stops.Clear();
+                stops.Add(0f);
+                stops.Add(1f);
+                for (int j = 0; j < surface.Length; j += 3)
+                {
+                    FindPaperCrossing(a, b, positions[surface[j]], positions[surface[j + 1]], stops);
+                    FindPaperCrossing(a, b, positions[surface[j + 1]], positions[surface[j + 2]], stops);
+                    FindPaperCrossing(a, b, positions[surface[j + 2]], positions[surface[j]], stops);
+                }
+                stops.Sort();
+                float start = 0f;
+                foreach (float end in stops)
+                {
+                    if (end - start < Epsilon) continue;
+                    Vector2 from = Vector2.Lerp(a, b, start);
+                    Vector2 to = Vector2.Lerp(a, b, end);
+                    start = end;
+                    if (TryPaperDepth((from + to) * .5f, positions, surface, out _) &&
+                        TryPaperDepth(from, positions, surface, out var fromDepth) &&
+                        TryPaperDepth(to, positions, surface, out var toDepth))
+                        AddPaperLip(result, from, to, fromDepth, toDepth, inward,
+                            Mathf.Min(.085f, Vector2.Distance(from, to) * .65f), i);
+                }
+            }
+            return BuildTornPaper(result, "Cardboard torn from the edge");
+        }
+
+        static void FindPaperCrossing(Vector2 a, Vector2 b, Vector2 from, Vector2 to, List<float> stops)
+        {
+            float before = Turn(a, b, from), after = Turn(a, b, to);
+            if ((before < 0f) == (after < 0f)) return;
+            Vector2 crossing = Vector2.LerpUnclamped(from, to, before / (before - after));
+            Vector2 direction = b - a;
+            float t = Vector2.Dot(crossing - a, direction) / direction.sqrMagnitude;
+            if (t > Epsilon && t < 1f - Epsilon) stops.Add(t);
+        }
+
+        static Half CutPaper(Mesh source, Vector2[] outline)
+        {
+            var positions = source.vertices;
+            var normals = source.normals;
+            var uv = source.uv;
+            Vector2 min = outline[0], max = outline[0];
+            foreach (Vector2 point in outline)
+            {
+                min = Vector2.Min(min, point);
+                max = Vector2.Max(max, point);
+            }
+
+            var input = new Vertex[positions.Length];
+            for (int i = 0; i < input.Length; i++)
+                input[i] = new Vertex { position = positions[i], normal = normals[i], uv = uv[i] };
+            var result = new Half(source.subMeshCount + 1);
+            var polygon = new List<Vertex>(12);
+            var inside = new List<Vertex>(12);
+            var outside = new List<Vertex>(12);
+            for (int material = 0; material < source.subMeshCount; material++)
+            {
+                var indices = source.GetTriangles(material);
+                for (int i = 0; i < indices.Length; i += 3)
+                {
+                    var a = input[indices[i]];
+                    var b = input[indices[i + 1]];
+                    var c = input[indices[i + 2]];
+                    if (Mathf.Max(a.position.x, Mathf.Max(b.position.x, c.position.x)) < min.x ||
+                        Mathf.Min(a.position.x, Mathf.Min(b.position.x, c.position.x)) > max.x ||
+                        Mathf.Max(a.position.y, Mathf.Max(b.position.y, c.position.y)) < min.y ||
+                        Mathf.Min(a.position.y, Mathf.Min(b.position.y, c.position.y)) > max.y)
+                    {
+                        result.Add(material, a, b, c);
+                        continue;
+                    }
+
+                    polygon.Clear();
+                    polygon.Add(a); polygon.Add(b); polygon.Add(c);
+                    for (int side = 0; side < outline.Length && polygon.Count > 0; side++)
+                    {
+                        DividePaper(polygon, outline[side], outline[(side + 1) % outline.Length], inside, outside);
+                        for (int j = 1; j + 1 < outside.Count; j++)
+                            result.Add(material, outside[0], outside[j], outside[j + 1]);
+                        (polygon, inside) = (inside, polygon);
+                    }
+                }
+            }
+
+            return result;
+        }
+
+        static void AddPaperLip(Half result, Vector2 a, Vector2 b, Vector2 depthA, Vector2 depthB,
+            Vector2 inward, float flap, int edge)
+        {
+            Vector3 frontA = new Vector3(a.x, a.y, depthA.y);
+            Vector3 frontB = new Vector3(b.x, b.y, depthB.y);
+            Vector3 backA = new Vector3(a.x, a.y, depthA.x);
+            Vector3 backB = new Vector3(b.x, b.y, depthB.x);
+            result.AddCap(frontA, backB, backA, inward, Vector3.right, Vector3.forward);
+            result.AddCap(frontA, frontB, backB, inward, Vector3.right, Vector3.forward);
+            // Fold connected tabs along alternating edges.
+            bool front = edge % 2 == 0;
+            Vector2 tip = Vector2.Lerp(a, b, front ? .34f : .69f) + inward * flap * (edge % 3 == 0 ? .55f : .22f);
+            float depth = front ? Mathf.Lerp(frontA.z, frontB.z, .5f) + flap * .95f :
+                Mathf.Lerp(backA.z, backB.z, .5f) - flap * .75f;
+            Vector3 foldA = front ? frontA : backB;
+            Vector3 foldB = front ? frontB : backA;
+            Vector3 foldTip = new Vector3(tip.x, tip.y, depth);
+            var normal = Vector3.Cross(foldB - foldA, foldTip - foldA).normalized;
+            result.AddCap(foldA, foldB, foldTip, normal, Vector3.right, Vector3.forward);
+        }
+
+        static Mesh BuildTornPaper(Half result, string name)
+        {
+            var mesh = result.Build();
+            mesh.name = name;
+            mesh.RecalculateBounds();
+            mesh.RecalculateTangents();
+            return mesh;
+        }
+
+        static void DividePaper(List<Vertex> polygon, Vector2 a, Vector2 b, List<Vertex> inside, List<Vertex> outside)
+        {
+            inside.Clear(); outside.Clear();
+            Vertex previous = polygon[polygon.Count - 1];
+            float previousDistance = Turn(a, b, previous.position);
+            foreach (var vertex in polygon)
+            {
+                float distance = Turn(a, b, vertex.position);
+                if ((distance >= 0f) != (previousDistance >= 0f))
+                {
+                    var crossing = Vertex.Mix(previous, vertex, previousDistance / (previousDistance - distance));
+                    inside.Add(crossing); outside.Add(crossing);
+                }
+                (distance >= 0f ? inside : outside).Add(vertex);
+                previous = vertex;
+                previousDistance = distance;
+            }
+        }
+
+        static bool TryPaperDepth(Vector2 point, Vector3[] positions, int[] indices, out Vector2 depthRange)
+        {
+            float back = float.PositiveInfinity, front = float.NegativeInfinity;
+            for (int i = 0; i < indices.Length; i += 3)
+            {
+                var a = positions[indices[i]];
+                var b = positions[indices[i + 1]];
+                var c = positions[indices[i + 2]];
+                float area = Turn(a, b, c);
+                if (Mathf.Abs(area) < 1e-8f) continue;
+                float u = Turn(point, b, c) / area;
+                float v = Turn(point, c, a) / area;
+                float w = 1f - u - v;
+                if (u < -.001f || v < -.001f || w < -.001f) continue;
+                float depth = u * a.z + v * b.z + w * c.z;
+                back = Mathf.Min(back, depth);
+                front = Mathf.Max(front, depth);
+            }
+            depthRange = new Vector2(back, front);
+            return front > back;
         }
 
         public static bool TrySplit(Mesh mesh, Vector3 point, Vector3 normal, Vector3 blade, float halfLength,

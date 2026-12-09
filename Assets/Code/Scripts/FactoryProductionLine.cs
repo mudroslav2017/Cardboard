@@ -21,6 +21,7 @@ namespace Cardboard
 
         [SerializeField] FactoryProductionModels models;
         FactoryProductionPiece piece;
+        FactoryWorkerRepair repairDrag;
         FactoryInteractable stock, intake, exit, latheMount, latheButton, drillMount, drillButton;
         Work work;
         Ride ride;
@@ -42,6 +43,7 @@ namespace Cardboard
 
         internal bool Carrying => work == Work.InHand && piece && piece.gameObject.activeSelf;
         internal bool HasRepairBlank => Carrying && piece.Stage == ProductionPieceStage.Raw;
+        internal bool PlacingRepairPatch => repairDrag;
         internal Transform HeldItem => Carrying ? piece.transform : null;
         internal bool HoldsPlayer => ride != Ride.None || work == Work.Cutting;
         internal bool Processing => work == Work.Rolling || work == Work.Drilling;
@@ -130,7 +132,7 @@ namespace Cardboard
 
         internal bool Use(FactoryInteractable target, CardboardRunner player)
         {
-            if (!player || !game || !crane || (!game.MultiplayerPrototype && game.PlayerBlocked) ||
+            if (repairDrag || !player || !game || !crane || (!game.MultiplayerPrototype && game.PlayerBlocked) ||
                 game.CaptureActive || !crane.InHall(player.transform.position))
                 return false;
 
@@ -237,8 +239,12 @@ namespace Cardboard
 
         void Update()
         {
-            if (game && game.MultiplayerPrototype) return;
-            if (models == null || !game || game.MenuActive || game.FilmActive || game.CaptureActive || game.Ended) return;
+            if (models == null || !game || game.MultiplayerPrototype || game.MenuActive || game.FilmActive ||
+                game.CaptureActive || game.Ended)
+            {
+                CancelRepairDrag();
+                return;
+            }
             var mouse = Mouse.current;
             var keyboard = Keyboard.current;
             bool left = Application.isFocused && mouse != null && mouse.leftButton.wasPressedThisFrame;
@@ -261,11 +267,56 @@ namespace Cardboard
             }
             else if (Carrying && !game.PlayerBlocked && Time.frameCount != pickedUpFrame && mouse != null && Application.isFocused)
             {
-                if (mouse.rightButton.wasPressedThisFrame) Drop(ActionLens, false);
-                else if (left && Cursor.lockState == CursorLockMode.Locked) Drop(ActionLens, true);
+                bool right = mouse.rightButton.wasPressedThisFrame;
+                var lens = ActionLens;
+                if (lens && Cursor.lockState == CursorLockMode.Locked && !game.RatActionActive && !CardboardMarker.DrawingMode)
+                    TickHeldPiece(new Ray(lens.position, lens.forward), left, mouse.leftButton.isPressed, right);
+                else
+                {
+                    if (right && !repairDrag) Drop(lens, false);
+                    CancelRepairDrag();
+                }
             }
+            else CancelRepairDrag();
 
             TickMachines(Mathf.Min(Time.deltaTime, .05f));
+        }
+
+        internal void TickHeldPiece(Ray aim, bool pressed, bool held, bool putDown)
+        {
+            if (!Carrying) return;
+            if (repairDrag)
+            {
+                if (putDown || !repairDrag.Active) CancelRepairDrag();
+                else if (held) repairDrag.DragPatch(aim);
+                else
+                {
+                    var repair = repairDrag;
+                    repairDrag = null;
+                    repair.FinishPatch(game, aim);
+                }
+                return;
+            }
+
+            if (putDown)
+            {
+                Drop(ActionLens, false);
+                return;
+            }
+            if (!pressed) return;
+            var target = HasRepairBlank ? game.TargetForRay(aim) : null;
+            if (target && target.TryGetComponent(out FactoryWorkerRepair site))
+            {
+                if (site.BeginPatch(aim)) repairDrag = site;
+                else game.Toast("Start the strip on intact cardboard beside the tear.", 3f);
+            }
+            else Drop(ActionLens, true);
+        }
+
+        void CancelRepairDrag()
+        {
+            if (repairDrag) repairDrag.CancelPatch();
+            repairDrag = null;
         }
 
         void FixedUpdate()
@@ -417,7 +468,7 @@ namespace Cardboard
             puppetHome = rider.puppet.localPosition;
             puppetScale = rider.puppet.localScale;
             puppetRotation = rider.puppet.localRotation;
-            if (kind == Ride.Winding) rider.puppet.gameObject.SetActive(true);
+            if (kind == Ride.Winding) rider.SetPuppetVisible(true);
         }
 
         void TickRide(float dt)
@@ -498,7 +549,7 @@ namespace Cardboard
             {
                 rider.puppet.SetLocalPositionAndRotation(puppetHome, puppetRotation);
                 rider.puppet.localScale = puppetScale;
-                rider.puppet.gameObject.SetActive(puppetWasVisible);
+                rider.SetPuppetVisible(puppetWasVisible);
             }
             rider.PlaceAtWorkAnchor(rideLanding, true);
             AdoptView(previous == Ride.Belt ? transform.forward : transform.right);
@@ -551,7 +602,7 @@ namespace Cardboard
 
             bool timing = LatheRunning;
             if (!game.MultiplayerPrototype && (timing || game.Focus == latheMount || game.Focus == latheButton)) return;
-            bool repairFocus = game.Focus && game.Focus.action == FactoryAction.WorkerRepair;
+            bool repairFocus = PlacingRepairPatch || game.Focus && game.Focus.action == FactoryAction.WorkerRepair;
             if (!timing && (game.PlayerBlocked || (!repairFocus && !Carrying && !NearStations()))) return;
             float scale = Mathf.Min(Screen.width / 1080f, Screen.height / 660f);
             if (scale <= 0f) return;
@@ -727,6 +778,7 @@ namespace Cardboard
 
         void SetWork(Work next)
         {
+            if (next != Work.InHand) CancelRepairDrag();
             work = next;
             RefreshPrompts();
             PresentLatheTiming();

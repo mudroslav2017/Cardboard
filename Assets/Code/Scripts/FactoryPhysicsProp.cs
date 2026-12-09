@@ -71,6 +71,7 @@ namespace Cardboard
             }
             else {throwUntil=0;Body.angularVelocity=Vector3.ClampMagnitude(Body.angularVelocity,1);}
             restoreCollisionAt=Time.time+.35f;Body.WakeUp();
+            if (TryGetComponent(out FactoryPaperPlane plane)) plane.Release(thrown);
         }
         void IgnorePlayer()
         {

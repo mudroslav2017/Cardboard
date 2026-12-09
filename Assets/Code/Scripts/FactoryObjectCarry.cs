@@ -42,6 +42,11 @@ namespace Cardboard
             HoldDistance=prop.instructionSheet?.72f:Mathf.Clamp(1.05f+radius*.8f,1.2f,2);
             if(prop.instructionSheet && game.instruction)game.instruction.MarkPickedUp();
             gripRotation=prop.instructionSheet?Quaternion.identity:Quaternion.Inverse(game.ActionLens.rotation)*body.rotation;
+            if (prop.TryGetComponent(out FactoryPaperPlane _))
+            {
+                HoldDistance = 1.26f;
+                gripRotation = Quaternion.Euler(-22, 18, -9);
+            }
             if(!game.kitchen || !game.kitchen.OwnsHeld(prop))game.Toast(Prompt,5);
             return true;
         }
@@ -171,6 +176,8 @@ namespace Cardboard
                 center=lens.position+heading*new Vector3(0,height,1.02f);
                 TargetRotation=heading*Quaternion.Euler(kitchenTool.CarryPitch,0,0);
             }
+            else if (Held.TryGetComponent(out FactoryPaperPlane _))
+                center = lens.TransformPoint(new Vector3(.08f, -.21f, HoldDistance));
             TargetPosition=utensilHeld?center:center-TargetRotation*localCenter;
             body.AddForce(GripAcceleration(TargetPosition-body.position,body.linearVelocity,utensilHeld),ForceMode.Acceleration);
             bool steadyUtensil=utensilHeld && utensil.Tool!=FactoryKitchenUtensil.Kind.Knife;

@@ -49,6 +49,7 @@ namespace Cardboard
             ((lunch && lunch.LocalCarrying) || (production && production.Carrying && (!MultiplayerPrototype || CoopLocalProduction))));
         public bool MenuActive => mainMenu && mainMenu.BlocksGameplay;
         public bool CaptureActive => captureSequence && captureSequence.Active;
+        internal FactoryPaperActions PaperActions { get; private set; }
         internal bool RatActionActive => ratHunt && ratHunt.LocalHandling;
         public FactoryWorkstation[] stations;
         public int CurrentOrder {get;private set;}
@@ -98,7 +99,8 @@ namespace Cardboard
         internal FactoryCoopPose CoopToolCamera { get; set; }
         internal bool CoopCaptureView { get; set; }
         internal FactoryCoopPose CoopCaptureCamera { get; set; }
-        public bool PlayerBlocked => MultiplayerPrototype
+        public bool PlayerBlocked => ActivityBlocksPlayer || (PaperActions && PaperActions.Blocking);
+        internal bool ActivityBlocksPlayer => MultiplayerPrototype
             ? !Application.isFocused || CoopInputBlocked || Ended
             : MenuActive || FilmActive || Ended || IntroBusy || EndingBusy ||
                 (CardboardRunner.Player && CardboardRunner.Player.IsTackDown) ||
@@ -135,6 +137,7 @@ namespace Cardboard
             foreheadTrend=gameObject.AddComponent<FactoryForeheadTrend>();
             luciaTrend=gameObject.AddComponent<FactoryLuciaTrend>();
             beesTrend=gameObject.AddComponent<FactoryBeesTrend>();
+            PaperActions=gameObject.AddComponent<FactoryPaperActions>();
         }
         void Start()
         {
@@ -144,6 +147,7 @@ namespace Cardboard
         }
         public void ResetShift()
         {
+            if (PaperActions) PaperActions.CancelAll();
             if (itemInventory) itemInventory.Clear();
             if(R82C4916Item)R82C4916Item.Clear();
             if (CardboardRunner.Player) CardboardRunner.Player.LeaveSewer();
@@ -191,6 +195,7 @@ namespace Cardboard
             victim.gameObject.SetActive(false);buttons.gameObject.SetActive(false);pins.gameObject.SetActive(false);
             pressHead.localPosition=pressHome;exitGate.localPosition=gateHome;
             foreach(var door in GetComponentsInChildren<FactoryDoor>(true))door.SetOpen(false,true);
+            if (PaperActions) PaperActions.ResetShift();
             if(expressions)expressions.ResetShift();
             Toast("Your work order is printing at your workstation.",9);
         }
@@ -222,10 +227,11 @@ namespace Cardboard
                 TickFaults(dt);if(lunch) lunch.TickSchedule(dt);
             }
             Pretending=keyboard!=null && keyboard.cKey.isPressed && !CardboardMarker.DrawingMode && !PlayerBlocked;
-            UpdateFocus();
+            var worker = UpdateFocus();
+            bool usingPaperActions = PaperActions && PaperActions.ReadInput(keyboard, worker);
             if(keyboard!=null)
             {
-                if(keyboard.eKey.wasPressedThisFrame && !PlayerBlocked && !CardboardMarker.DrawingMode) Interact();
+                if(!usingPaperActions && keyboard.eKey.wasPressedThisFrame && !PlayerBlocked && !CardboardMarker.DrawingMode) Interact();
                 // Mouse placement and fixed-strength throws are routed through FactoryObjectCarry.
             }
             if(hunting || CaptureActive) return;
@@ -275,7 +281,7 @@ namespace Cardboard
                 for (int i = 0; i < workers.Count; i++)
                 {
                     var worker = workers[i];
-                    if (!worker || worker.isPlayer || worker.IsTackDown || !worker.gameObject.activeInHierarchy) continue;
+                    if (!worker || worker.isPlayer || worker.IsTackDown || worker.Injured || worker.IsFolded || !worker.gameObject.activeInHierarchy) continue;
                     var feet = worker.transform.position;
                     float distance = (feet - position).sqrMagnitude;
                     if (distance >= nearest || requireSight && Physics.Linecast(feet + Vector3.up * 1.7f,
@@ -354,20 +360,37 @@ namespace Cardboard
         { if(amount>0) RegisterMistake("Incorrect machine operation."); }
         readonly RaycastHit[] focusHits=new RaycastHit[128];
         static readonly IComparer<RaycastHit> hitOrder=Comparer<RaycastHit>.Create((a,b)=>a.distance.CompareTo(b.distance));
-        void UpdateFocus()
+        CardboardRunner UpdateFocus()
         {
-            Focus=null;var cam=Camera.main;if(!cam || PlayerBlocked || RatActionActive || CardboardMarker.DrawingMode || (craneJob && craneJob.HoldsPlayer)) return;
-            Focus=TargetForRay(cam.ViewportPointToRay(new Vector3(.5f,.5f)));
+            Focus=null;var cam=Camera.main;if(!cam || PlayerBlocked || RatActionActive || CardboardMarker.DrawingMode || (craneJob && craneJob.HoldsPlayer)) return null;
+            Focus=TargetForRay(cam.ViewportPointToRay(new Vector3(.5f,.5f)), null, !MultiplayerPrototype, out var worker);
+            return worker;
         }
         public FactoryInteractable TargetForRay(Ray ray, Collider ignored = null)
+            => TargetForRay(ray, ignored, false, out _);
+
+        FactoryInteractable TargetForRay(Ray ray, Collider ignored, bool findWorker, out CardboardRunner worker)
         {
+            worker = null;
             bool handsBusy = !MultiplayerPrototype && HandsBusy;
-            var hits=focusHits;int count=Physics.RaycastNonAlloc(ray,hits,3.5f,~((1<<9)|(1<<CardboardMarkerHand.HandLayer)),QueryTriggerInteraction.Collide);
+            int excluded = 1 << CardboardMarkerHand.HandLayer;
+            if (!findWorker || handsBusy || HasPart) excluded |= 1 << 9;
+            var hits=focusHits;int count=Physics.RaycastNonAlloc(ray,hits,3.5f,~excluded,QueryTriggerInteraction.Collide);
             System.Array.Sort(hits,0,count,hitOrder);
             for(int i=0;i<count;i++)
             {
                 var hit=hits[i];
                 if(ignored && hit.collider==ignored)continue;
+                if (hit.collider.gameObject.layer == 9)
+                {
+                    if (hit.distance <= FactoryPaperActions.Reach && hit.collider is CharacterController &&
+                        hit.collider.TryGetComponent(out CardboardRunner runner) && !runner.isPlayer && !runner.IsFolded)
+                    {
+                        worker = runner;
+                        return null;
+                    }
+                    continue;
+                }
                 if(kitchen && kitchen.IgnoreHeldCollider(hit.collider))continue;
                 // The liquid, rim and outside of a vessel all select the same bath.
                 // Resolve the first visible vessel only, so walls still block interaction.
@@ -401,6 +424,8 @@ namespace Cardboard
                     continue;
                 if (target && target.action == FactoryAction.Crane && (!craneJob || !craneJob.IsAvailable))
                     return null;
+                if (findWorker && !target && PaperActions && hit.distance <= FactoryPaperActions.Reach)
+                    worker = hit.collider.GetComponentInParent<CardboardRunner>();
                 return handsBusy && target && !CanUseWithBusyHands(target)?null:target;
             }
             return null;
@@ -412,9 +437,10 @@ namespace Cardboard
             {
                 bool carryingGear=MultiplayerPrototype ? CoopLocalPlayer != null && CoopLocalPlayer.Hand.HasPart : HasPart;
                 if(kitchen && kitchen.KnifeHeld && (!MultiplayerPrototype || CoopLocalKitchen))return "";
+                if(production && production.PlacingRepairPatch)return "RELEASE LMB TO FIT  /  RMB - CANCEL";
                 if(Focus && Focus.TryGetComponent(out FactoryKitchenControl kitchenControl))return kitchenControl.Prompt;
                 if(Focus && Focus.action==FactoryAction.Production && !string.IsNullOrEmpty(Focus.prompt))return Focus.prompt;
-                if(Focus && Focus.action==FactoryAction.WorkerRepair)return Focus.prompt;
+                if(Focus && Focus.TryGetComponent(out FactoryWorkerRepair repair))return repair.Prompt(this);
                 if (Focus && Focus.action == FactoryAction.PackPallet && !carryingGear &&
                     Focus.GetComponentInParent<FactoryPalletAssembly>() is { } assembly) return assembly.WaitingPrompt;
                 if(production && production.Carrying && (!MultiplayerPrototype || CoopLocalProduction))return production.HeldPrompt;
@@ -512,9 +538,6 @@ namespace Cardboard
                     break;
                 case FactoryAction.Production:
                     if (production && production.Use(Focus, CardboardRunner.Player)) Focus = null;
-                    break;
-                case FactoryAction.WorkerRepair:
-                    if (Focus.TryGetComponent(out FactoryWorkerRepair repair)) repair.ApplyCardboard(this);
                     break;
                 case FactoryAction.WaterTool:
                     if (objectCarry && Focus.TryGetComponent(out FactoryWaterTool waterTool) && objectCarry.TakeWaterTool(waterTool))
@@ -754,6 +777,7 @@ namespace Cardboard
             if(CardboardMarker.Instance) CardboardMarker.Instance.SetDrawingMode(false,false);
             if(carried) carried.SetActive(false);
             victim.gameObject.SetActive(false);pins.gameObject.SetActive(false);buttons.gameObject.SetActive(false);
+            if (PaperActions) PaperActions.CancelAll();
             captureSequence.Begin();
             if(sound) sound.Play("alarm");
         }

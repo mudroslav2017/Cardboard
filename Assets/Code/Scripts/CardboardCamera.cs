@@ -47,10 +47,12 @@ namespace Cardboard
             bool hatchMotion=factory && factory.craneJob && factory.craneJob.HatchInMotion &&
                 (!factory.MultiplayerPrototype || factory.CoopLocalCrane);
             CardboardWebMouse.Configure(capture,Application.isFocused && !CardboardMarker.DrawingMode && !hatchMotion &&
-                (!factory || (!factory.CameraOverride && !factory.RatActionActive && (!factory.PlayerBlocked || kitchenMouse))));
+                (!factory || (!factory.CameraOverride && !factory.RatActionActive &&
+                    (!factory.PlayerBlocked || kitchenMouse || (factory.PaperActions && factory.PaperActions.WheelOpen)))));
             if(factory && factory.CameraOverride)
             {transform.SetPositionAndRotation(factory.CameraPosition,factory.CameraRotation);return;}
             if(hatchMotion)return;
+            if (factory && factory.PaperActions && factory.PaperActions.Blocking) return;
             if(kitchenMouse && Application.isFocused)
             {factory.kitchen.HandleMouse(mouse,CardboardWebMouse.ReadDelta());return;}
             if(factory && (factory.PlayerBlocked || factory.RatActionActive))return;

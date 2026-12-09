@@ -33,6 +33,9 @@ namespace Cardboard
         readonly Color32[][] basePixels=new Color32[2][];
         internal static readonly int GearHoleMask = Shader.PropertyToID("_GearHoleMask");
         internal const string GearDamageKeyword = "_CARDBOARD_DAMAGE";
+        internal static readonly int FoldCreaseMask = Shader.PropertyToID("_CardboardCreaseMask");
+        internal const string FoldCreaseKeyword = "_CARDBOARD_CREASES";
+        Texture2D foldCreases;
         static byte[] emptyGearMask;
         readonly Texture2D[] gearMasks = new Texture2D[2];
         List<Material> gearMaterials;
@@ -150,7 +153,7 @@ namespace Cardboard
             var source = originals[side];
             var ink = textures[side];
             var mask = gearMasks[side];
-            if (!ink && !mask)
+            if (!ink && !mask && !foldCreases)
             {
                 instances[side] = null;
                 return source;
@@ -163,6 +166,12 @@ namespace Cardboard
                 material.EnableKeyword(GearDamageKeyword);
                 material.SetOverrideTag("RenderType", "TransparentCutout");
                 material.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
+            }
+            if (foldCreases)
+            {
+                if (!material.HasProperty(FoldCreaseMask)) material.shader = Shader.Find(CardboardSurface.ShaderName);
+                material.SetTexture(FoldCreaseMask, foldCreases);
+                material.EnableKeyword(FoldCreaseKeyword);
             }
             if (ink)
             {
@@ -177,6 +186,18 @@ namespace Cardboard
                 }
             }
             return material;
+        }
+
+        internal void SetFoldCreases(Texture2D mask)
+        {
+            if (foldCreases == mask) return;
+            foldCreases = mask;
+            if (!display) display = GetComponent<MeshRenderer>();
+            var materials = display.sharedMaterials;
+            originals ??= (Material[])materials.Clone();
+            for (int i = 0; i < materials.Length && i < instances.Length; i++)
+                materials[i] = UpdateMaterial(i);
+            display.sharedMaterials = materials;
         }
 
         // The two faces have independent ink; radius is measured on the physical sheet.

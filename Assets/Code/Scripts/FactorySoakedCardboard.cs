@@ -205,6 +205,11 @@ namespace Cardboard
                 material.SetTexture(CardboardDrawingSurface.GearHoleMask, source.GetTexture(CardboardDrawingSurface.GearHoleMask));
                 material.EnableKeyword(CardboardDrawingSurface.GearDamageKeyword);
             }
+            if (source.IsKeywordEnabled(CardboardDrawingSurface.FoldCreaseKeyword))
+            {
+                material.SetTexture(CardboardDrawingSurface.FoldCreaseMask, source.GetTexture(CardboardDrawingSurface.FoldCreaseMask));
+                material.EnableKeyword(CardboardDrawingSurface.FoldCreaseKeyword);
+            }
             return material;
         }
 

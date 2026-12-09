@@ -18,6 +18,7 @@ namespace Cardboard
         internal bool HeldForDrawing => Time.time < paintHoldUntil;
         internal FactoryWorkerRepair Repair { get; set; }
         internal bool Injured => Repair && Repair.Active;
+        internal bool IsFolded { get; set; }
         float cycle, jumpHeight, jumpVelocity;
         float restUntil, nextRest, paintHoldUntil;
         System.Random restRandom;
@@ -27,6 +28,7 @@ namespace Cardboard
         float fallSpeed;
         float sewerFallLimit;
         float surfaceStepOffset;
+        bool paperGrounding;
         public static CardboardRunner Player;
         internal FactoryTackFall TackFall { get; set; }
         FactorySoakedCardboard soaked;
@@ -41,13 +43,18 @@ namespace Cardboard
             if (isPlayer)
             {
                 Player=this; Steps=0; PartyUntil=FollowUntil=0; Mood="Just cardboard. Just walking.";
-                if (puppet) puppet.gameObject.SetActive(false);
+                SetPuppetVisible(false);
             }
             cycle=personality*1.79f;
             characterController=GetComponent<CharacterController>();
             soaked=GetComponent<FactorySoakedCardboard>();
             restRandom=new System.Random(137+personality*7919);
             nextRest=Time.time+3+(float)restRandom.NextDouble()*8;
+        }
+
+        internal void SetPuppetVisible(bool visible)
+        {
+            if (puppet) puppet.gameObject.SetActive(visible && !isPlayer);
         }
 
         void Update()
@@ -57,7 +64,7 @@ namespace Cardboard
         public void TickMovement(float dt)
         {
             if (dt<=0) return;
-            if (IsTackDown || Injured) { velocity = Vector3.zero; speed = 0f; return; }
+            if (IsTackDown || Injured || IsFolded) { velocity = Vector3.zero; speed = 0f; return; }
             var factory=CardboardFactoryGame.Instance;
             var crane = isPlayer && factory ? factory.craneJob : null;
             var production = isPlayer && factory ? factory.production : null;
@@ -142,13 +149,13 @@ namespace Cardboard
                 {
                     target=factory.WorkerTarget(this,out float factorySpeed);
                     var direction=target-transform.position;
-                    if (galleryDiner) direction.y=0f;
+                    if (galleryDiner || paperGrounding) direction.y=0f;
                     wish=Vector3.ClampMagnitude(direction*(lunchGuided?4:1),1)*factorySpeed;
                 }
                 if (CardboardWorld.Instance)
                 foreach (var other in CardboardWorld.Instance.runners)
                 {
-                    if (!other || other==this) continue;
+                    if (!other || other==this || other.IsFolded) continue;
                     if(chasing && other.isPlayer) continue;
                     Vector3 separation=transform.position-other.transform.position;
                     if(galleryDiner && Mathf.Abs(separation.y)>.7f)continue;
@@ -201,10 +208,12 @@ namespace Cardboard
                     MoveWithGravity(position - transform.position, dt);
                     if (transform.position.y < -2f) PlaceAtWorkAnchor(walkingCrane.RecoveryPoint, true);
                 }
+                else if (paperGrounding)
+                    MoveWithGravity(Vector3.ClampMagnitude(position - transform.position, speed * dt), dt);
                 else characterController.Move(position - transform.position);
                 position = transform.position;
             }
-            if (!hallPhysics) position.y = 0f;
+            if (!hallPhysics && !paperGrounding) position.y = 0f;
             transform.position = position;
             if (factory && !factory.MultiplayerPrototype && factory.tackYard && characterController && characterController.enabled &&
                 factory.tackYard.CheckFootstep(this, characterController, beforeStep, position, hallPhysics ? 0f : jumpHeight))
@@ -275,12 +284,38 @@ namespace Cardboard
             characterController.enabled = allowWalking;
             velocity = Vector3.zero;
             speed = fallSpeed = jumpHeight = jumpVelocity = 0f;
+            paperGrounding = false;
+        }
+
+        internal void PreparePaperLanding()
+        {
+            jumpHeight = jumpVelocity = 0f;
+            if (!ProductionWorker && (!soaked || !soaked.StationWorker)) PosePuppet(cycle, 0f);
+        }
+
+        internal void FinishPaperLanding()
+        {
+            paperGrounding = true;
+            fallSpeed = 0f;
+            PauseFor(.28f);
+        }
+
+        internal bool GuidePaperLandingMovement(Vector3 displacement, float dt)
+        {
+            if (!paperGrounding || !characterController || !characterController.enabled) return false;
+            MoveWithGravity(displacement, dt);
+            return true;
         }
 
         public void Pose(float phase,float walk)
         {
-            if (!puppet) return;
+            if (!puppet || IsFolded) return;
             if(!isPlayer && Time.time<paintHoldUntil) return;
+            PosePuppet(phase, walk);
+        }
+
+        void PosePuppet(float phase, float walk)
+        {
             float bounce=isPlayer?0:Mathf.Abs(Mathf.Sin(phase))*.14f*walk;
             puppet.localPosition=new Vector3(0,-.16f+jumpHeight+bounce,0);
             puppet.localRotation=Quaternion.Euler(0,0,Mathf.Sin(phase)*13*walk);

@@ -107,10 +107,11 @@ namespace Cardboard
                 if (compression < 1f) return;
 
                 var game = CardboardFactoryGame.Instance;
+                var aim = new Ray(lens.position, lens.forward);
                 var target = game && !game.MultiplayerPrototype
-                    ? game.TargetForRay(new Ray(lens.position, lens.forward))
+                    ? game.TargetForRay(aim)
                     : null;
-                if (!(target && target.TryGetComponent(out FactoryWorkerRepair repair) && repair.UseStapler(lens.position, staples)))
+                if (!(target && target.TryGetComponent(out FactoryWorkerRepair repair) && repair.UseStapler(aim, staples)))
                 {
                     Transform muzzle = model.Muzzle;
                     FactoryStapleProjectile.Launch(muzzle.position + muzzle.forward * .078f,

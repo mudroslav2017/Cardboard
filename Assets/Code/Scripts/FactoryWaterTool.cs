@@ -293,6 +293,11 @@ namespace Cardboard
                 else
                 {
                     blownBodies.Add(target);
+                    if (target.TryGetComponent(out FactoryPaperPlane plane))
+                    {
+                        plane.ReceiveAirflow(forward, strength);
+                        continue;
+                    }
                     float massFactor = Mathf.Clamp(Mathf.Sqrt(1.3f / target.mass), .075f, 1.8f);
                     if (Vector3.Dot(target.linearVelocity, direction) < 8f)
                         target.AddForceAtPosition((direction + Vector3.up * .21f) * (18f * massFactor * strength),

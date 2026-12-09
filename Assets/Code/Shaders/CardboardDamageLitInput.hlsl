@@ -6,13 +6,27 @@
 #if defined(_CARDBOARD_DAMAGE)
     TEXTURE2D(_GearHoleMask);
     SAMPLER(sampler_GearHoleMask);
+#endif
 
+#if defined(_CARDBOARD_CREASES)
+    TEXTURE2D(_CardboardCreaseMask);
+    SAMPLER(sampler_CardboardCreaseMask);
+#endif
+
+#if defined(_CARDBOARD_DAMAGE) || defined(_CARDBOARD_CREASES)
     half4 CardboardSampleAlbedoAlpha(float2 uv, TEXTURE2D_PARAM(albedoMap, albedoSampler), float4 albedoST)
     {
         // A hit is in mesh UVs, regardless of the scale and offset of a facial expression.
         float2 maskUV = (uv - albedoST.zw) / albedoST.xy;
+#if defined(_CARDBOARD_DAMAGE)
         clip(0.5h - SAMPLE_TEXTURE2D(_GearHoleMask, sampler_GearHoleMask, maskUV).r);
-        return SampleAlbedoAlpha(uv, TEXTURE2D_ARGS(albedoMap, albedoSampler));
+#endif
+        half4 color = SampleAlbedoAlpha(uv, TEXTURE2D_ARGS(albedoMap, albedoSampler));
+#if defined(_CARDBOARD_CREASES)
+        half2 fold = SAMPLE_TEXTURE2D(_CardboardCreaseMask, sampler_CardboardCreaseMask, maskUV).rg;
+        color.rgb = lerp(color.rgb * (1.0h - fold.r * 0.53h), half3(0.86h, 0.72h, 0.54h), fold.g * 0.54h);
+#endif
+        return color;
     }
 
     #define SampleAlbedoAlpha(uv, textureAndSampler) CardboardSampleAlbedoAlpha(uv, textureAndSampler, _BaseMap_ST)

@@ -34,7 +34,7 @@ namespace Cardboard
             {
                 worker.Pose(0f, 0f);
                 puppetWasVisible = worker.puppet.gameObject.activeSelf;
-                worker.puppet.gameObject.SetActive(true);
+                worker.SetPuppetVisible(true);
             }
             var dummy = new GameObject("Falling cardboard body");
             dummy.transform.SetPositionAndRotation(standingPosition, standingRotation);
@@ -82,7 +82,7 @@ namespace Cardboard
             fallenBody = null;
             transform.rotation = standingRotation;
             worker.PlaceAtWorkAnchor(standingPosition, true);
-            if (worker.puppet) worker.puppet.gameObject.SetActive(puppetWasVisible);
+            worker.SetPuppetVisible(puppetWasVisible);
         }
 
         void OnDestroy()

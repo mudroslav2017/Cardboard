@@ -8,7 +8,7 @@ namespace Cardboard
     // Split the mesh at each crease so the panels between them stay rigid and keep their printed UVs.
     internal sealed class FactoryCardboardBend
     {
-        static readonly Vector2[] CreaseFractions =
+        internal static readonly Vector2[] CreaseFractions =
         {
             new Vector2(.055f, .115f),
             new Vector2(.47f, .112f),
@@ -53,23 +53,32 @@ namespace Cardboard
         readonly CreasePose[] pose = new CreasePose[CreaseFractions.Length];
         Vector3 previousAngles;
         public Mesh Mesh { get; }
+        internal ReadOnlySpan<Vector3> FlatPositions => flatPositions;
+        internal ReadOnlySpan<Vector3> BentPositions => previousAngles == Vector3.zero ? flatPositions : positions;
 
-        public FactoryCardboardBend(MeshFilter model)
+        public FactoryCardboardBend(MeshFilter model, bool subdivideSheet = false)
         {
             var source = model.sharedMesh;
             var orientation = model.transform.localRotation;
             float size = source.bounds.size.y;
             float bottom = source.bounds.min.y;
             const int stripsPerCrease = 8;
-            var planes = new float[creases.Length * (stripsPerCrease + 1)];
+            var heights = new List<float>();
             for (int i = 0; i < creases.Length; i++)
             {
                 float start = bottom + size * CreaseFractions[i].x;
                 float width = size * CreaseFractions[i].y;
                 creases[i] = new Vector2(start, width);
                 for (int j = 0; j <= stripsPerCrease; j++)
-                    planes[i * (stripsPerCrease + 1) + j] = start + width * j / stripsPerCrease;
+                    heights.Add(start + width * j / stripsPerCrease);
             }
+            if (subdivideSheet)
+                for (int i = 1; i < 36; i++) heights.Add(bottom + size * i / 36f);
+            heights.Sort();
+            var planes = heights.ToArray();
+            var columns = subdivideSheet ? new float[15] : Array.Empty<float>();
+            for (int i = 0; i < columns.Length; i++)
+                columns[i] = Mathf.Lerp(source.bounds.min.x, source.bounds.max.x, (i + 1) / 16f);
 
             var vertices = source.vertices;
             var sourceNormals = source.normals;
@@ -82,6 +91,7 @@ namespace Cardboard
             var submeshes = new List<int[]>();
             var polygon = new List<Vertex>(6);
             var clipped = new List<Vertex>(6);
+            var cell = new List<Vertex>(8);
             for (int submesh = 0; submesh < source.subMeshCount; submesh++)
             {
                 var indices = new List<int>();
@@ -93,27 +103,37 @@ namespace Cardboard
                     var c = input[triangles[i + 2]];
                     int first = Slice(planes, Mathf.Min(a.Position.y, Mathf.Min(b.Position.y, c.Position.y)));
                     int last = Slice(planes, Mathf.Max(a.Position.y, Mathf.Max(b.Position.y, c.Position.y)));
+                    int left = Slice(columns, Mathf.Min(a.Position.x, Mathf.Min(b.Position.x, c.Position.x)));
+                    int right = Slice(columns, Mathf.Max(a.Position.x, Mathf.Max(b.Position.x, c.Position.x)));
                     for (int strip = first; strip <= last; strip++)
                     {
                         polygon.Clear();
                         polygon.Add(a);
                         polygon.Add(b);
                         polygon.Add(c);
-                        if (strip > 0) Clip(polygon, clipped, planes[strip - 1], true);
-                        if (strip < planes.Length) Clip(polygon, clipped, planes[strip], false);
-                        for (int vertex = 1; vertex + 1 < polygon.Count; vertex++)
+                        if (strip > 0) Clip(polygon, clipped, planes[strip - 1], true, 1);
+                        if (strip < planes.Length) Clip(polygon, clipped, planes[strip], false, 1);
+                        if (polygon.Count < 3) continue;
+                        for (int column = left; column <= right; column++)
                         {
-                            var p = polygon[0];
-                            var q = polygon[vertex];
-                            var r = polygon[vertex + 1];
-                            if (Vector3.Cross(q.Position - p.Position, r.Position - p.Position).sqrMagnitude < 1e-16f)
-                                continue;
-                            indices.Add(output.Count);
-                            indices.Add(output.Count + 1);
-                            indices.Add(output.Count + 2);
-                            output.Add(p);
-                            output.Add(q);
-                            output.Add(r);
+                            cell.Clear();
+                            cell.AddRange(polygon);
+                            if (column > 0) Clip(cell, clipped, columns[column - 1], true, 0);
+                            if (column < columns.Length) Clip(cell, clipped, columns[column], false, 0);
+                            for (int vertex = 1; vertex + 1 < cell.Count; vertex++)
+                            {
+                                var p = cell[0];
+                                var q = cell[vertex];
+                                var r = cell[vertex + 1];
+                                if (Vector3.Cross(q.Position - p.Position, r.Position - p.Position).sqrMagnitude < 1e-16f)
+                                    continue;
+                                indices.Add(output.Count);
+                                indices.Add(output.Count + 1);
+                                indices.Add(output.Count + 2);
+                                output.Add(p);
+                                output.Add(q);
+                                output.Add(r);
+                            }
                         }
                     }
                 }
@@ -146,18 +166,18 @@ namespace Cardboard
             return index < 0 ? ~index : index + 1;
         }
 
-        static void Clip(List<Vertex> polygon, List<Vertex> clipped, float height, bool above)
+        static void Clip(List<Vertex> polygon, List<Vertex> clipped, float limit, bool above, int axis)
         {
             if (polygon.Count == 0) return;
             clipped.Clear();
             var previous = polygon[polygon.Count - 1];
-            bool previousInside = above ? previous.Position.y >= height : previous.Position.y <= height;
+            bool previousInside = above ? previous.Position[axis] >= limit : previous.Position[axis] <= limit;
             foreach (var current in polygon)
             {
-                bool currentInside = above ? current.Position.y >= height : current.Position.y <= height;
+                bool currentInside = above ? current.Position[axis] >= limit : current.Position[axis] <= limit;
                 if (currentInside != previousInside)
                 {
-                    float t = (height - previous.Position.y) / (current.Position.y - previous.Position.y);
+                    float t = (limit - previous.Position[axis]) / (current.Position[axis] - previous.Position[axis]);
                     clipped.Add(Vertex.Lerp(previous, current, t));
                 }
                 if (currentInside) clipped.Add(current);
@@ -219,7 +239,16 @@ namespace Cardboard
             return -lowest;
         }
 
-        public void Apply(float lower, float waist, float upper)
+        internal Vector3 BendPoint(Vector3 point)
+        {
+            if (previousAngles == Vector3.zero) return point;
+            var line = Centerline(point.y, out float angle);
+            return new Vector3(point.x, line.x - point.z * Mathf.Sin(angle), line.y + point.z * Mathf.Cos(angle));
+        }
+
+        public void Apply(float lower, float waist, float upper) => Bend(lower, waist, upper, true);
+
+        internal void Bend(float lower, float waist, float upper, bool updateMesh)
         {
             var angles = new Vector3(lower, waist, upper);
             if (angles.Equals(previousAngles)) return;
@@ -244,6 +273,7 @@ namespace Cardboard
                 }
             }
 
+            if (!updateMesh) return;
             Mesh.vertices = positions;
             Mesh.normals = normals;
             Mesh.RecalculateTangents();

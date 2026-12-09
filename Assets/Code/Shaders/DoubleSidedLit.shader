@@ -9,6 +9,7 @@ Shader "Cardboard/DoubleSidedLit"
         [MainTexture] _BaseMap("Albedo", 2D) = "white" {}
         [MainColor] _BaseColor("Color", Color) = (1,1,1,1)
         [HideInInspector][NoScaleOffset] _GearHoleMask("Gear Hole Mask", 2D) = "black" {}
+        [HideInInspector][NoScaleOffset] _CardboardCreaseMask("Cardboard Creases", 2D) = "black" {}
 
         _Cutoff("Alpha Cutoff", Range(0.0, 1.0)) = 0.5
 
@@ -188,6 +189,7 @@ Shader "Cardboard/DoubleSidedLit"
             #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DOTS.hlsl"
 
             #pragma multi_compile_local_fragment _ _CARDBOARD_DAMAGE
+            #pragma multi_compile_local_fragment _ _CARDBOARD_CREASES
             #include "CardboardDamageLitInput.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitForwardPass.hlsl"
             // Keep URP's PBR, shadow and decal paths; only orient the normal for the visible side.
@@ -347,6 +349,7 @@ Shader "Cardboard/DoubleSidedLit"
             // -------------------------------------
             // Includes
             #pragma multi_compile_local_fragment _ _CARDBOARD_DAMAGE
+            #pragma multi_compile_local_fragment _ _CARDBOARD_CREASES
             #include "CardboardDamageLitInput.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitGBufferPass.hlsl"
             GBufferFragOutput CardboardGBufferFragment(Varyings input, FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC)
