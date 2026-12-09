@@ -67,9 +67,9 @@ namespace Cardboard
             pallet && pallet.isActiveAndEnabled && pallet.Ready && !pallet.Spilled && !(attemptedLanding && pallet == activeLoad);
         internal bool IsAvailable => isActiveAndEnabled && hoistLine;
 
-        internal bool TryGetForkliftSeat(Transform player, out Vector3 position, out float yaw)
+        internal bool TryGetForkliftView(Transform player, out Vector3 position, out float yaw)
         {
-            if (forklift) return forklift.TryGetDriverSeat(player, out position, out yaw);
+            if (forklift) return forklift.TryGetDriverView(player, out position, out yaw);
             position = default;
             yaw = 0f;
             return false;
@@ -608,7 +608,7 @@ namespace Cardboard
         bool TryLatch(FactoryCraneLoad pallet)
         {
             // The hook and the pallet eye meet at the center coupling.
-            if (!pallet || pallet.OnForklift || pallet == releasedLoad || (hook.position - pallet.Eye).sqrMagnitude > .29f * .29f ||
+            if (!pallet || pallet == releasedLoad || (hook.position - pallet.Eye).sqrMagnitude > .29f * .29f ||
                 Vector3.Dot(pallet.Body.rotation * Vector3.up, Vector3.up) <= .7f) return false;
             activeLoad = pallet;
             pallet.Attach(hook);
@@ -635,13 +635,21 @@ namespace Cardboard
                 Vector3.Dot(pallet.Body.rotation * Vector3.up, Vector3.up) > .94f;
         }
 
-        internal void CheckForkliftDelivery(FactoryCraneLoad pallet)
+        internal void CheckTrailerContact(FactoryCraneLoad pallet, Collision collision)
         {
-            if (activeLoad || !CanPickUp(pallet) || !OnTrailer(pallet)) return;
-            activeLoad = pallet;
-            attemptedLanding = true;
-            landingFault = true;
-            settleTime = 0f;
+            if (activeLoad || pallet.Attached || !CanPickUp(pallet) ||
+                (pallet == assemblyLoad && game.MultiplayerPrototype) ||
+                !collision.collider.transform.IsChildOf(truck.transform)) return;
+            for (int i = 0; i < collision.contactCount; i++)
+            {
+                if (collision.GetContact(i).normal.y <= .7f) continue;
+                if (!OnTrailer(pallet)) return;
+                activeLoad = pallet;
+                attemptedLanding = true;
+                landingFault = true;
+                settleTime = 0f;
+                return;
+            }
         }
 
         void UpdateTruck(float dt)

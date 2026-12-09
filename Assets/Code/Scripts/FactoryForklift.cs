@@ -5,27 +5,30 @@ namespace Cardboard
 {
     public sealed class FactoryForklift : MonoBehaviour
     {
-        [SerializeField] FactoryCraneJob job;
         [SerializeField] CardboardFactoryGame game;
         [SerializeField] Rigidbody body;
         [SerializeField] BoxCollider floor;
-        [SerializeField] BoxCollider[] tines;
         [SerializeField] Transform carriage, seat, exit, parking;
         [SerializeField] Transform[] frontSteering, wheelDrums;
+        [SerializeField, Min(.01f)] float wheelRadius = .34f;
 
         const float LowestFork = .088f;
         const float HighestFork = 2.55f;
-        const float WheelRadius = .34f;
+        const float ForkMidpoint = (LowestFork + HighestFork) * .5f;
+        const float LiftSpeed = 1.25f;
+        const float MaxLiftError = .12f;
+        const float LiftSpring = 30000f;
+        const float LiftDamping = 1800f;
+        const float MaxRaiseForce = 5500f;
         const float ContactRadius = .16f;
         const float VehicleMass = 220f;
         const float TireGrip = 5f;
         const float SideClearance = .68f;
-        const float ContactSkin = .006f;
 
-        readonly RaycastHit[] contacts = new RaycastHit[32];
         CardboardRunner driver;
-        FactoryCraneLoad carried;
-        Vector3 loadOffset;
+        Rigidbody carriageBody;
+        ConfigurableJoint liftJoint;
+        float forkTarget;
         Vector2 driveInput;
         float frontAxle, rearAxle;
         float hoistInput, steering, wheelAngle;
@@ -56,11 +59,19 @@ namespace Cardboard
             body.inertiaTensorRotation = Quaternion.identity;
             body.inertiaTensor = inertia;
             body.constraints = RigidbodyConstraints.FreezeRotationX | RigidbodyConstraints.FreezeRotationZ;
+
+            carriageBody = carriage.GetComponent<Rigidbody>();
+            liftJoint = carriage.GetComponent<ConfigurableJoint>();
+            if (!carriageBody || !liftJoint) ConfigureLiftMechanism();
+            carriageBody.useGravity = true;
+            liftJoint.yDrive = default;
+            forkTarget = LowestFork;
         }
 
 #if UNITY_EDITOR
         public void BakeSceneObjects()
         {
+            ConfigureLiftMechanism();
             if (GetComponents<SphereCollider>().Length == wheelDrums.Length) return;
             var tireMaterial = new PhysicsMaterial("Forklift tire contact")
             {
@@ -81,9 +92,34 @@ namespace Cardboard
         }
 #endif
 
-        internal bool TryGetDriverSeat(Transform player, out Vector3 position, out float yaw)
+        void ConfigureLiftMechanism()
         {
-            position = seat.position;
+            if (!carriage.TryGetComponent(out carriageBody)) carriageBody = carriage.gameObject.AddComponent<Rigidbody>();
+            carriageBody.mass = 32f;
+            carriageBody.useGravity = true;
+            carriageBody.interpolation = RigidbodyInterpolation.Interpolate;
+            carriageBody.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            carriageBody.solverIterations = 18;
+            carriageBody.solverVelocityIterations = 8;
+
+            if (!carriage.TryGetComponent(out liftJoint)) liftJoint = carriage.gameObject.AddComponent<ConfigurableJoint>();
+            liftJoint.autoConfigureConnectedAnchor = false;
+            liftJoint.connectedBody = body;
+            liftJoint.anchor = Vector3.zero;
+            var anchor = carriage.localPosition;
+            anchor.y = ForkMidpoint;
+            liftJoint.connectedAnchor = anchor;
+            liftJoint.xMotion = liftJoint.zMotion = ConfigurableJointMotion.Locked;
+            liftJoint.yMotion = ConfigurableJointMotion.Limited;
+            liftJoint.angularXMotion = liftJoint.angularYMotion = liftJoint.angularZMotion = ConfigurableJointMotion.Locked;
+            liftJoint.linearLimit = new SoftJointLimit { limit = ForkMidpoint - LowestFork };
+            liftJoint.yDrive = default;
+            liftJoint.enableCollision = false;
+        }
+
+        internal bool TryGetDriverView(Transform player, out Vector3 position, out float yaw)
+        {
+            position = seat.TransformPoint(new Vector3(0f, 1.75f, .18f));
             yaw = transform.eulerAngles.y;
             return driver && driver.transform == player;
         }
@@ -116,13 +152,20 @@ namespace Cardboard
         internal void ResetVehicle()
         {
             LeaveSeat();
-            if (carried) carried.SetDownFromForks();
-            carried = null;
-            body.position = parking.position;
-            body.rotation = parking.rotation;
+            var carriageOffset = liftJoint.connectedAnchor;
+            carriageOffset.y = LowestFork;
+            var chassisPosition = parking.position;
+            var chassisRotation = parking.rotation;
+            body.position = chassisPosition;
+            body.rotation = chassisRotation;
             body.linearVelocity = Vector3.zero;
             body.angularVelocity = Vector3.zero;
-            SetForkHeight(LowestFork);
+            carriageBody.position = chassisPosition + chassisRotation * carriageOffset;
+            carriageBody.rotation = chassisRotation;
+            carriageBody.linearVelocity = Vector3.zero;
+            carriageBody.angularVelocity = Vector3.zero;
+            hoistInput = 0f;
+            forkTarget = LowestFork;
             steering = wheelAngle = 0f;
             PoseWheels();
         }
@@ -182,14 +225,13 @@ namespace Cardboard
 
         void Advance(float dt)
         {
-            if (carried && !carried.OnForklift) carried = null;
             steering = Mathf.MoveTowards(steering, driveInput.x * 34f, 145f * dt);
             Vector3 forward = body.rotation * Vector3.forward;
             float speed = Vector3.Dot(body.linearVelocity, forward);
             if (Driving || !body.IsSleeping()) ApplyTraction(forward, speed);
-            wheelAngle = Mathf.Repeat(wheelAngle + speed * dt / WheelRadius * Mathf.Rad2Deg, 360f);
+            wheelAngle = Mathf.Repeat(wheelAngle + speed * dt / wheelRadius * Mathf.Rad2Deg, 360f);
             PoseWheels();
-            if (hoistInput != 0f) Lift(dt);
+            DriveLift(dt);
             if (driver) driver.transform.position = body.position + body.rotation * seat.localPosition;
         }
 
@@ -225,92 +267,25 @@ namespace Cardboard
             body.AddForceAtPosition(-right * (VehicleMass * .5f * correction), position);
         }
 
-        void Lift(float dt)
+        void DriveLift(float dt)
         {
-            float height = carriage.localPosition.y;
-            float target = Mathf.Clamp(height + hoistInput * 1.25f * dt, LowestFork, HighestFork);
-            float step = target - height;
-            if (Mathf.Abs(step) < .00001f) return;
-            if (step > 0f && !carried) TryPickUp();
-
-            float fraction = 1f;
-            foreach (var tine in tines) fraction = Mathf.Min(fraction, SweepVertical(tine, step));
-            bool landed = false;
-            if (carried)
+            Vector3 axis = body.rotation * Vector3.up;
+            float height = Vector3.Dot(carriageBody.position - body.position, axis);
+            // Limit how much motion can build up while a tine is blocked.
+            if (hoistInput != 0f)
             {
-                float loadTravel = SweepVertical(carried.ForkliftBounds, step);
-                landed = step < 0f && loadTravel < 1f && loadTravel <= fraction;
-                fraction = Mathf.Min(fraction, loadTravel);
+                float target = Mathf.Clamp(forkTarget + hoistInput * LiftSpeed * dt, height - MaxLiftError, height + MaxLiftError);
+                forkTarget = Mathf.Clamp(target, LowestFork, HighestFork);
             }
-            SetForkHeight(height + step * fraction);
-            if (!carried) return;
 
-            if (landed || (step < 0f && carriage.localPosition.y <= LowestFork + .0001f))
-            {
-                var pallet = carried;
-                carried = null;
-                pallet.SetDownFromForks();
-                job.CheckForkliftDelivery(pallet);
-                return;
-            }
-            carried.MoveForkAnchor(carriage.localPosition + loadOffset);
-        }
-
-        void TryPickUp()
-        {
-            TryPickUp(job.PickupPallet);
-            if (!carried) TryPickUp(job.AssemblyPallet);
-        }
-
-        void TryPickUp(FactoryCraneLoad pallet)
-        {
-            if (!pallet || !pallet.ForkliftBounds || pallet.OnForklift) return;
-            var deck = pallet.Body;
-            var forward = body.rotation * Vector3.forward;
-            var right = body.rotation * Vector3.right;
-            var carriagePosition = body.position + body.rotation * carriage.localPosition;
-            var relative = deck.position - carriagePosition;
-            float aligned = Mathf.Abs(Vector3.Dot(forward, deck.rotation * Vector3.forward));
-            float crosswise = Mathf.Abs(Vector3.Dot(forward, deck.rotation * Vector3.right));
-            if (Mathf.Max(aligned, crosswise) < .991f || Mathf.Abs(Vector3.Dot(relative, right)) > .095f) return;
-            float halfDepth = (aligned >= crosswise ? pallet.ForkliftBounds.size.z : pallet.ForkliftBounds.size.x) * .5f;
-            float frontGap = Vector3.Dot(relative, forward) - halfDepth;
-            float slotHeight = -relative.y;
-            if (frontGap < -.07f || frontGap > .47f || slotHeight < .059f || slotHeight > .121f) return;
-            Vector3 offset = Quaternion.Inverse(body.rotation) * relative;
-            if (!pallet.TryLiftOnForks(body, carriage.localPosition + offset)) return;
-            carried = pallet;
-            loadOffset = offset;
-        }
-
-        float SweepVertical(BoxCollider shape, float step)
-        {
-            var ownBody = shape.attachedRigidbody;
-            var center = shape.transform.TransformPoint(shape.center);
-            var fromRenderPose = ownBody.rotation * Quaternion.Inverse(ownBody.transform.rotation);
-            center = ownBody.position + fromRenderPose * (center - ownBody.transform.position);
-            float distance = Mathf.Abs(step);
-            Vector3 direction = step > 0f ? Vector3.up : Vector3.down;
-            var half = Vector3.Scale(shape.size * .5f, shape.transform.lossyScale) - Vector3.one * .003f;
-            int count = Physics.BoxCastNonAlloc(center, half, direction, contacts,
-                fromRenderPose * shape.transform.rotation, distance + ContactSkin, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
-            float limit = distance;
-            for (int i = 0; i < count; i++)
-            {
-                var hit = contacts[i];
-                var otherBody = hit.collider.attachedRigidbody;
-                if (otherBody == body || (carried && otherBody == carried.Body)) continue;
-                if (hit.distance <= .0001f && Vector3.Dot(direction, hit.normal) >= 0f) continue;
-                limit = Mathf.Min(limit, Mathf.Max(0f, hit.distance - ContactSkin));
-            }
-            return limit / distance;
-        }
-
-        void SetForkHeight(float height)
-        {
-            var offset = carriage.localPosition;
-            offset.y = height;
-            carriage.localPosition = offset;
+            float speed = Vector3.Dot(carriageBody.linearVelocity - body.linearVelocity, axis);
+            float carriageWeight = -carriageBody.mass * Vector3.Dot(Physics.gravity, axis);
+            float force = LiftSpring * (forkTarget - height) - LiftDamping * speed + carriageWeight;
+            // The hydraulics support and raise the carriage. Gravity lowers it onto obstacles.
+            force = Mathf.Clamp(force, 0f, MaxRaiseForce);
+            if (force < 1f) return;
+            carriageBody.AddForce(axis * force);
+            body.AddForce(-axis * force);
         }
 
         void PoseWheels()

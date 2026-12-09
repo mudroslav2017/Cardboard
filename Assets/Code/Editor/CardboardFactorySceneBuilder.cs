@@ -97,7 +97,6 @@ namespace Cardboard.Editor
             else if(command=="gear-placement-verify") FactoryGearPlacementVerification.Run();
             else if(command=="gear-placement") FactoryGearPlacementInstaller.ApplyCurrent();
             else if(command=="worker-visuals") FactoryWorkerVisualInstaller.ApplyCurrent();
-            else if(command=="masha-turn") ImportedCharacterInstaller.TurnMashaCurrent();
             else if(command=="worker-verify") FactoryWorkerVisualVerification.Run();
             else if(command=="reaction-verify") FactoryReactionPresentationVerification.Run();
             else if(command=="reaction-presentation") FactoryReactionPresentationInstaller.ApplyCurrent();

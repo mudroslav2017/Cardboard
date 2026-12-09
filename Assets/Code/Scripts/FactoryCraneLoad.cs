@@ -22,9 +22,7 @@ namespace Cardboard
         internal bool Ready => !UsesAssembly || assembly.Ready;
         internal float PackedHeight => eye.localPosition.y;
         public Bounds Footprint => (palletFootprint ? palletFootprint : packedHull).bounds;
-        internal BoxCollider ForkliftBounds => palletFootprint;
-        internal bool OnForklift { get; private set; }
-        public bool Attached => !OnForklift && coupling && coupling.connectedBody;
+        public bool Attached => coupling && coupling.connectedBody;
         public bool Spilled { get; private set; }
         internal void AddCoopParts(System.Collections.Generic.List<Transform> parts)
         {
@@ -109,30 +107,10 @@ namespace Cardboard
             SetCoupling(ConfigurableJointMotion.Locked);
         }
 
-        internal bool TryLiftOnForks(Rigidbody forklift, Vector3 anchor)
-        {
-            if (!Ready || !palletFootprint || Attached || Spilled || OnForklift || body.isKinematic) return false;
-            coupling.anchor = Vector3.zero;
-            coupling.connectedBody = forklift;
-            coupling.connectedAnchor = anchor;
-            SetCoupling(ConfigurableJointMotion.Locked);
-            OnForklift = true;
-            body.WakeUp();
-            return true;
-        }
-
-        internal void MoveForkAnchor(Vector3 anchor) => coupling.connectedAnchor = anchor;
-
-        internal void SetDownFromForks()
-        {
-            if (OnForklift) Detach();
-        }
-
         public void Detach()
         {
             SetCoupling(ConfigurableJointMotion.Free);
             coupling.connectedBody = null;
-            OnForklift = false;
         }
 
         void SetCoupling(ConfigurableJointMotion motion)
@@ -181,11 +159,17 @@ namespace Cardboard
         void OnCollisionEnter(Collision collision)
         {
             if (!job || Spilled || collision.contactCount == 0) return;
+            job.CheckTrailerContact(this, collision);
             var target = collision.collider.GetComponentInParent<FactoryCraneImpact>();
             if (!target) return;
             Vector3 normal = collision.GetContact(0).normal;
             float speed = Mathf.Abs(Vector3.Dot(collision.relativeVelocity, normal));
             job.Hit(target, speed, normal.y > .6f);
+        }
+
+        void OnCollisionStay(Collision collision)
+        {
+            if (job && !Spilled) job.CheckTrailerContact(this, collision);
         }
     }
 }

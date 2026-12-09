@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -11,35 +12,49 @@ namespace Cardboard.Editor
     public static class ImportedCharacterInstaller
     {
         const string Root = "Assets/Game_Assets/Resources/CardboardCharacters";
-        static readonly string[] Names = {"HumanLera", "HumanKolya", "HumanNastya", "HumanMasha"};
-        static readonly string[] Sources = {"Human Lera/Model/Human_Lera_1.fbx", "Human_Kolya/Human_Kolya.fbx", "Human Nastya/Model/Human_Nastya_1.fbx", "chel_masha/Model/chel.fbx"};
-        static readonly string[] Textures = {"Human Lera/Texture/Human_Lera_Normal.png", "Human_Kolya/Kolya_Normal.png", "Human Nastya/Texture/Human_Nastya_Normal.png", "chel_masha/Texture/Masha_Normal.png"};
-        const string SourceRoot = "Assets/Game_Assets/Cardboard/";
+        static readonly string[] Sources =
+        {
+            "Lera/Model/Human_Lera_1.fbx", "Kolya/Model/Human_Kolya.fbx", "Nastya/Model/Human_Nastya_1.fbx",
+            "human1/Model/human1.fbx", "human2/Model/human2.fbx", "human3/Model/human3.fbx", "human4/Model/human4.fbx"
+        };
+        static readonly string[] Textures =
+        {
+            "Lera/Texture/Human_Lera_Normal.png", "Kolya/Texture/Kolya_Normal.png", "Nastya/Texture/Human_Nastya_Normal.png",
+            "human1/Texture/M_human1_Base.png", "human2/Texture/M_human2_Base.png",
+            "human3/Texture/M_human3_Base.png", "human4/Texture/M_human4_Base.png"
+        };
+        static readonly string[] FaceStates = {"Normal","Suspicious","Angry"};
+        const string SourceRoot = "Assets/Game_Assets/Cardboard/Humans/";
 
-        static Quaternion Facing(int variant)=>Quaternion.Euler(0,variant%Names.Length==3?0:180,0);
+        static Quaternion Facing => Quaternion.Euler(0,180,0);
 
         public static void Prepare()
         {
             Directory.CreateDirectory(Root);AssetDatabase.Refresh();
-            for(int index=0;index<Names.Length;index++)
+            for(int index=0;index<ImportedCardboardCharacters.VariantCount;index++)
             {
+                string name = ImportedCardboardCharacters.NameForVariant(index);
                 string modelPath=SourceRoot+Sources[index];var importer=AssetImporter.GetAtPath(modelPath) as ModelImporter;
                 if(!importer)throw new InvalidOperationException("Missing character model: "+modelPath);
                 if(!importer.isReadable){importer.isReadable=true;importer.SaveAndReimport();}
-                var materials=new Material[3];var states=new[]{"Normal","Suspicious","Angry"};
-                for(int state=0;state<states.Length;state++)
+                string texturePath=SourceRoot+Textures[index];
+                bool hasExpressionTextures=texturePath.EndsWith("_Normal.png", StringComparison.Ordinal);
+                var materials=new Material[hasExpressionTextures ? FaceStates.Length : 1];
+                for(int state=0;state<materials.Length;state++)
                 {
-                    string texturePath=(SourceRoot+Textures[index]).Replace("_Normal","_"+states[state]);
-                    var textureImporter=AssetImporter.GetAtPath(texturePath) as TextureImporter;
-                    if(!textureImporter)throw new InvalidOperationException("Missing character texture: "+texturePath);
+                    string facePath=texturePath.Replace("_Normal","_"+FaceStates[state]);
+                    var textureImporter=AssetImporter.GetAtPath(facePath) as TextureImporter;
+                    if(!textureImporter)throw new InvalidOperationException("Missing character texture: "+facePath);
                     textureImporter.textureType=TextureImporterType.Default;textureImporter.isReadable=true;textureImporter.sRGBTexture=true;
                     textureImporter.textureCompression=TextureImporterCompression.Uncompressed;textureImporter.npotScale=TextureImporterNPOTScale.None;
-                    textureImporter.mipmapEnabled=true;textureImporter.filterMode=FilterMode.Bilinear;textureImporter.wrapMode=TextureWrapMode.Clamp;textureImporter.SaveAndReimport();
-                    string path=Root+"/"+Names[index]+(state==0?"":"_"+states[state])+".mat";
+                    textureImporter.mipmapEnabled=true;textureImporter.filterMode=FilterMode.Bilinear;textureImporter.wrapMode=TextureWrapMode.Clamp;
+                    textureImporter.SaveAndReimport();
+                    string path=hasExpressionTextures ? Root+"/"+name+(state==0?"":"_"+FaceStates[state])+".mat"
+                        : texturePath.Substring(0,texturePath.LastIndexOf('/')+1)+name+".mat";
                     var material=AssetDatabase.LoadAssetAtPath<Material>(path);
                     if(!material){material=new Material(Shader.Find("Universal Render Pipeline/Lit"));AssetDatabase.CreateAsset(material,path);}
-                    material.name=Names[index]+" • "+states[state]+" • both sides";material.color=Color.white;
-                    material.SetTexture("_BaseMap",AssetDatabase.LoadAssetAtPath<Texture2D>(texturePath));material.mainTexture=material.GetTexture("_BaseMap");
+                    material.name=name+" • "+FaceStates[state]+" • both sides";material.color=Color.white;
+                    material.SetTexture("_BaseMap",AssetDatabase.LoadAssetAtPath<Texture2D>(facePath));material.mainTexture=material.GetTexture("_BaseMap");
                     CardboardSurface.Configure(material);EditorUtility.SetDirty(material);materials[state]=material;
                 }
                 var instance=UnityEngine.Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(modelPath));
@@ -47,39 +62,23 @@ namespace Cardboard.Editor
                 {
                     var filters=instance.GetComponentsInChildren<MeshFilter>();
                     if(filters.Length!=1)throw new InvalidOperationException("Expected a single cardboard mesh in "+modelPath+", found "+filters.Length);
-                    Mesh mesh=CanonicalMesh(filters[0]);mesh.name=Names[index]+" • original UV";
-                    string meshPath=Root+"/"+Names[index]+".asset";var existing=AssetDatabase.LoadAssetAtPath<Mesh>(meshPath);
+                    Mesh mesh=CanonicalMesh(filters[0]);mesh.name=name+" • original UV";
+                    string meshPath=Root+"/"+name+".asset";var existing=AssetDatabase.LoadAssetAtPath<Mesh>(meshPath);
                     if(existing){EditorUtility.CopySerialized(mesh,existing);UnityEngine.Object.DestroyImmediate(mesh);mesh=existing;}else AssetDatabase.CreateAsset(mesh,meshPath);
-                    var root=new GameObject(Names[index]);root.transform.localRotation=Facing(index);
+                    var root=new GameObject(name);root.transform.localRotation=Facing;
                     try
                     {
                         root.AddComponent<MeshFilter>().sharedMesh=mesh;var renderer=root.AddComponent<MeshRenderer>();renderer.sharedMaterial=materials[0];CardboardSurface.Configure(renderer);
-                        var face=root.AddComponent<FactoryWorkerAppearance>();face.normal=materials[0];face.suspicious=materials[1];face.angry=materials[2];
-                        PrefabUtility.SaveAsPrefabAsset(root,Root+"/"+Names[index]+".prefab");
+                        var face=root.AddComponent<FactoryWorkerAppearance>();face.normal=materials[0];
+                        face.suspicious=hasExpressionTextures ? materials[1] : face.normal;
+                        face.angry=hasExpressionTextures ? materials[2] : face.normal;
+                        PrefabUtility.SaveAsPrefabAsset(root,Root+"/"+name+".prefab");
                     }
                     finally{UnityEngine.Object.DestroyImmediate(root);}
                 }
                 finally{UnityEngine.Object.DestroyImmediate(instance);}
             }
             AssetDatabase.SaveAssets();AssetDatabase.Refresh();
-        }
-        public static void TurnMashaCurrent()
-        {
-            if(EditorApplication.isPlayingOrWillChangePlaymode)
-            {EditorApplication.isPlaying=false;EditorApplication.delayCall+=TurnMashaCurrent;return;}
-            string path=Root+"/HumanMasha.prefab";
-            var prefab=PrefabUtility.LoadPrefabContents(path);
-            try{prefab.transform.localRotation=Facing(3);PrefabUtility.SaveAsPrefabAsset(prefab,path);}
-            finally{PrefabUtility.UnloadPrefabContents(prefab);}
-            var scene=SceneManager.GetActiveScene();var meshAsset=AssetDatabase.LoadAssetAtPath<Mesh>(Root+"/HumanMasha.asset");int count=0;
-            foreach(var root in scene.GetRootGameObjects())
-            foreach(var filter in root.GetComponentsInChildren<MeshFilter>(true))
-            {
-                if(filter.sharedMesh!=meshAsset)continue;
-                filter.transform.localRotation=Facing(3);EditorUtility.SetDirty(filter.transform);PrefabUtility.RecordPrefabInstancePropertyModifications(filter.transform);count++;
-            }
-            AssetDatabase.SaveAssets();EditorSceneManager.MarkSceneDirty(scene);EditorSceneManager.SaveScene(scene);
-            File.WriteAllText("Library/FactoryMashaTurn.txt","SUCCESS: HumanMasha visual turned 180 degrees on "+count+" scene characters; prefab saved for future instances. Other character types unchanged.");
         }
         static Mesh CanonicalMesh(MeshFilter source)
         {
@@ -119,16 +118,27 @@ namespace Cardboard.Editor
         }
         static void Replace(MeshFilter target, int variant)
         {
-            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/" + Names[variant % Names.Length] + ".prefab");
+            string name = ImportedCardboardCharacters.NameForVariant(variant);
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/" + name + ".prefab");
             target.sharedMesh = prefab.GetComponent<MeshFilter>().sharedMesh;
-            target.GetComponent<MeshRenderer>().sharedMaterials = prefab.GetComponent<MeshRenderer>().sharedMaterials;
-            target.name = Names[variant % Names.Length]; target.transform.localPosition = Vector3.zero;
+            var renderer = target.GetComponent<MeshRenderer>();
+            renderer.sharedMaterials = prefab.GetComponent<MeshRenderer>().sharedMaterials;
+            target.name = name; target.transform.localPosition = Vector3.zero;
             target.transform.localRotation = prefab.transform.localRotation; target.transform.localScale = Vector3.one;
             var config=prefab.GetComponent<FactoryWorkerAppearance>();var appearance=target.GetComponent<FactoryWorkerAppearance>();
             if(!appearance)appearance=target.gameObject.AddComponent<FactoryWorkerAppearance>();
             appearance.normal=config.normal;appearance.suspicious=config.suspicious;appearance.angry=config.angry;EditorUtility.SetDirty(appearance);
-            var collider = target.GetComponent<MeshCollider>(); if (collider) collider.sharedMesh = target.sharedMesh;
-            EditorUtility.SetDirty(target); EditorUtility.SetDirty(target.GetComponent<MeshRenderer>());
+            var collider = target.GetComponent<MeshCollider>();
+            if (collider)
+            {
+                collider.sharedMesh = target.sharedMesh;
+                PrefabUtility.RecordPrefabInstancePropertyModifications(collider);
+            }
+            foreach (var component in new UnityEngine.Object[] {target.gameObject, target.transform, target, renderer, appearance})
+            {
+                EditorUtility.SetDirty(component);
+                PrefabUtility.RecordPrefabInstancePropertyModifications(component);
+            }
         }
         public static int ReplaceInScene(Scene scene)
         {
@@ -156,19 +166,21 @@ namespace Cardboard.Editor
             {
                 var mesh=runner.puppet.GetComponentInChildren<MeshFilter>(true);
                 var material=mesh.GetComponent<MeshRenderer>().sharedMaterial;
-                int variant=runner.personality%Names.Length;
-                check(mesh.sharedMesh==AssetDatabase.LoadAssetAtPath<Mesh>(Root+"/"+Names[variant]+".asset") && Quaternion.Angle(mesh.transform.localRotation,Facing(variant))<.1f,"Imported character and forward orientation assigned to "+runner.name);
+                int variant=runner.personality%ImportedCardboardCharacters.VariantCount;
+                string name=ImportedCardboardCharacters.NameForVariant(variant);
+                check(mesh.sharedMesh==AssetDatabase.LoadAssetAtPath<Mesh>(Root+"/"+name+".asset") && Quaternion.Angle(mesh.transform.localRotation,Facing)<.1f,"Imported character and forward orientation assigned to "+runner.name);
                 check(material.GetTexture("_BaseMap")==AssetDatabase.LoadAssetAtPath<Texture2D>(SourceRoot+Textures[variant]) && material.color==Color.white && material.GetFloat("_Smoothness")==0 && material.GetFloat("_Metallic")==0,"Original base color and maximum roughness: "+mesh.name);
                 check(material.GetFloat("_Cull")==0 && material.doubleSidedGI,"Both polygon sides are visible: "+mesh.name);
             }
-            for(int variant=0;variant<Names.Length;variant++)
+            for(int variant=0;variant<ImportedCardboardCharacters.VariantCount;variant++)
             {
+                string name=ImportedCardboardCharacters.NameForVariant(variant);
                 var source=AssetDatabase.LoadAssetAtPath<GameObject>(SourceRoot+Sources[variant]).GetComponentInChildren<MeshFilter>().sharedMesh;
-                var actual=AssetDatabase.LoadAssetAtPath<Mesh>(Root+"/"+Names[variant]+".asset");
+                var actual=AssetDatabase.LoadAssetAtPath<Mesh>(Root+"/"+name+".asset");
                 var a=source.uv;var b=actual.uv;bool same=a.Length==b.Length;
                 for(int i=0;same && i<a.Length;i++) same=a[i]==b[i];
-                check(same,"Authored UV coordinates preserved: "+Names[variant]);
-                var runner=game.crowd.runners[variant+1];
+                check(same,"Authored UV coordinates preserved: "+name);
+                var runner=game.crowd.runners.First(w=>!w.isPlayer && ImportedCardboardCharacters.NameForVariant(w.personality)==name);
                 var surface=runner.puppet.GetComponentInChildren<CardboardDrawingSurface>();
                 var oldPosition=runner.transform.position;var oldRotation=runner.transform.rotation;
                 var marker=CardboardMarker.Instance;var camera=Camera.main;
@@ -187,7 +199,7 @@ namespace Cardboard.Editor
                         bool previousBackfaces=Physics.queriesHitBackfaces;
                         bool hit=CardboardDrawingSurface.RaycastForDrawing(new Ray(origin,direction),3,out var contact) && contact.collider==surface.GetComponent<MeshCollider>();
                         check(Physics.queriesHitBackfaces==previousBackfaces,"Drawing query restores global physics settings");
-                        check(hit,"Imported mesh raycast reaches "+Names[runner.personality%Names.Length]+" side "+side);
+                        check(hit,"Imported mesh raycast reaches "+name+" side "+side);
                         if(!hit) continue;
                         check(CardboardDrawingSurface.SideOf(contact)==side,"Marker identifies imported face "+side);
                         float localZ=surface.transform.InverseTransformPoint(contact.point).z;
@@ -203,7 +215,8 @@ namespace Cardboard.Editor
                         if(side==0) {frontUV=uv;frontColor=painted.GetPixelBilinear(uv.x,uv.y);frontHit=true;}
                         else if(frontHit) check(Vector4.Distance(frontColor,painted.GetPixelBilinear(frontUV.x,frontUV.y))<.01f,"Painting the back preserves front drawing");
                     }
-                    check(renderer.sharedMaterial.mainTexture!=atlas && AssetDatabase.LoadAssetAtPath<Material>(Root+"/"+Names[runner.personality%Names.Length]+".mat").mainTexture==atlas,"Drawing leaves shared character assets unchanged");
+                    var prefab=AssetDatabase.LoadAssetAtPath<GameObject>(Root+"/"+name+".prefab");
+                    check(renderer.sharedMaterial.mainTexture!=atlas && prefab.GetComponent<FactoryWorkerAppearance>().normal.mainTexture==atlas,"Drawing leaves shared character assets unchanged");
                     surface.ClearDrawing();
                     if(frontHit) check(Vector4.Distance(atlas.GetPixelBilinear(frontUV.x,frontUV.y),surface.DrawingTexture.GetPixelBilinear(frontUV.x,frontUV.y))<.01f,"Clear restores supplied character texture");
                 }

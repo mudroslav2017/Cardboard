@@ -83,7 +83,8 @@ namespace Cardboard.Editor
             config.sofa=Model("Sofa2",Source+"Sofa 2/sofa_02.fbx",Source+"Sofa 2/M_sofa_02_base color.png",Quaternion.Euler(0,90,0),3.8f,true);
             config.flowers=Model("Flowers",Source+"Flowers/flowers.fbx",Source+"M_items_base color.png",Quaternion.Euler(0,90,0),.8f);
             config.badge=Model("Badge",Source+"Badge/badge.fbx",Source+"M_items_base color.png",Quaternion.Euler(0,90,0),.2f);
-            config.boss=Material("KolyaBoss",Color.white,AssetDatabase.LoadAssetAtPath<Texture2D>(Source+"Kolya/Kolya_Normal 1.png"));
+            config.boss=Material("KolyaBoss",Color.white,AssetDatabase.LoadAssetAtPath<Texture2D>(
+                "Assets/Game_Assets/Cardboard/Humans/Kolya/Texture/PaperDrama/Kolya_Normal 1.png"));
             config.floor=AssetDatabase.LoadAssetAtPath<Material>("Assets/Game_Assets/Cardboard/Floor/Materials/Floor_1.mat");
             config.paper=Material("HousePaper",new Color(.64f,.42f,.23f));config.ink=Material("PaperInk",new Color(.10f,.065f,.035f));
             config.cream=Material("WarmPaper",new Color(.85f,.71f,.5f));config.heart=Material("PaperHearts",new Color(.75f,.16f,.17f));config.rain=Material("SilverRain",new Color(.55f,.68f,.8f));config.rain.shader=Shader.Find("Universal Render Pipeline/Unlit");EditorUtility.SetDirty(config.rain);

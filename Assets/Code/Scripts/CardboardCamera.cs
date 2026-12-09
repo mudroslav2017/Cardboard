@@ -111,13 +111,13 @@ namespace Cardboard
             if(factory && factory.kitchen && factory.kitchen.Preparing && (!factory.MultiplayerPrototype || factory.CoopLocalKitchen))
             {ResetWalkingMotion();transform.SetPositionAndRotation(factory.kitchen.PrepCameraPosition,factory.kitchen.PrepCameraRotation);return;}
             if(!player)return;
-            if(factory && factory.craneJob && factory.craneJob.TryGetForkliftSeat(player,out var seatPosition,out var supportYaw))
+            if(factory && factory.craneJob && factory.craneJob.TryGetForkliftView(player,out var viewPosition,out var supportYaw))
             {
                 if(followingForklift)RotateWithSupport(Mathf.DeltaAngle(forkliftYaw,supportYaw));
                 forkliftYaw=supportYaw;
                 followingForklift=true;
                 ResetWalkingMotion();
-                transform.SetPositionAndRotation(seatPosition+Vector3.up*1.62f,Quaternion.Euler(pitch,yaw,0));
+                transform.SetPositionAndRotation(viewPosition,Quaternion.Euler(pitch,yaw,0));
                 return;
             }
             followingForklift=false;

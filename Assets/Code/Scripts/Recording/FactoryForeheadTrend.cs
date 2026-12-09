@@ -108,7 +108,8 @@ namespace Cardboard
             foreach (var worker in game.crowd.runners)
             {
                 if (!worker || worker.isPlayer) continue;
-                if (!reservedNastya && worker.personality % 4 == NastyaVariant)
+                if (!reservedNastya && ImportedCardboardCharacters.NameForVariant(worker.personality) ==
+                    ImportedCardboardCharacters.NameForVariant(NastyaVariant))
                 {
                     reservedNastya = true;
                     continue;
