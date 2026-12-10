@@ -148,6 +148,7 @@ namespace Cardboard
         public void ResetShift()
         {
             if (PaperActions) PaperActions.CancelAll();
+            RestoreCutWorkers();
             if (itemInventory) itemInventory.Clear();
             if(R82C4916Item)R82C4916Item.Clear();
             if (CardboardRunner.Player) CardboardRunner.Player.LeaveSewer();
@@ -281,7 +282,7 @@ namespace Cardboard
                 for (int i = 0; i < workers.Count; i++)
                 {
                     var worker = workers[i];
-                    if (!worker || worker.isPlayer || worker.IsTackDown || worker.Injured || worker.IsFolded || !worker.gameObject.activeInHierarchy) continue;
+                    if (!worker || worker.isPlayer || worker.IsTackDown || worker.Injured || worker.IsDetached || !worker.gameObject.activeInHierarchy) continue;
                     var feet = worker.transform.position;
                     float distance = (feet - position).sqrMagnitude;
                     if (distance >= nearest || requireSight && Physics.Linecast(feet + Vector3.up * 1.7f,
@@ -385,7 +386,7 @@ namespace Cardboard
                 if (hit.collider.gameObject.layer == 9)
                 {
                     if (hit.distance <= FactoryPaperActions.Reach && hit.collider is CharacterController &&
-                        hit.collider.TryGetComponent(out CardboardRunner runner) && !runner.isPlayer && !runner.IsFolded)
+                        hit.collider.TryGetComponent(out CardboardRunner runner) && !runner.isPlayer && !runner.IsDetached)
                     {
                         worker = runner;
                         return null;
@@ -798,6 +799,10 @@ namespace Cardboard
             }, () => Destroy(item));
         }
         public void Toast(string message,float seconds=4) { Message=message;MessageUntil=Time.time+seconds; }
+        void RestoreCutWorkers()
+        {
+            foreach (var cut in GetComponentsInChildren<FactoryWorkerCut>(true)) cut.Restore();
+        }
         public void Capture(FactoryDeath death)
         {
             if(Ended || CaptureActive) return;
@@ -824,6 +829,7 @@ namespace Cardboard
             if(carried) carried.SetActive(false);
             victim.gameObject.SetActive(false);pins.gameObject.SetActive(false);buttons.gameObject.SetActive(false);
             if (PaperActions) PaperActions.CancelAll();
+            RestoreCutWorkers();
             captureSequence.Begin();
             if(sound) sound.Play("alarm");
         }

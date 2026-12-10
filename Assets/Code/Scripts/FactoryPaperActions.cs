@@ -39,7 +39,7 @@ namespace Cardboard
         bool CanFold(CardboardRunner worker)
         {
             if (!worker || worker.isPlayer || !worker.isActiveAndEnabled || !worker.puppet ||
-                worker.IsFolded || worker.IsTackDown || worker.Injured || game.HandsBusy || game.HasPart ||
+                worker.IsDetached || worker.IsTackDown || worker.Injured || game.HandsBusy || game.HasPart ||
                 !game.objectCarry || !game.ActionLens ||
                 (game.kitchen && game.kitchen.UsingCookingTools)) return false;
             var wet = worker.GetComponent<FactorySoakedCardboard>();

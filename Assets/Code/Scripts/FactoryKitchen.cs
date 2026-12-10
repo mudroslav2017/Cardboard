@@ -978,7 +978,9 @@ namespace Cardboard
             if (sizzle.isPlaying) sizzle.Stop();
         }
 
-        void PlayCrunch() { if (crunch) AudioSource.PlayClipAtPoint(crunch, board.transform.position, .55f); }
+        internal Material CutEdge => ratMaterials[ratMaterials.Length - 1];
+        void PlayCrunch() => PlayCardboardCut(board.transform.position);
+        internal void PlayCardboardCut(Vector3 point) { if (crunch) AudioSource.PlayClipAtPoint(crunch, point, .55f); }
         internal void PlayKnifeTap(Vector3 point) { if (knifeTap) AudioSource.PlayClipAtPoint(knifeTap, point, .45f); }
 
         static AudioClip MakePaperSound(string name, float seconds, bool hiss)

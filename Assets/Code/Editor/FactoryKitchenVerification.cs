@@ -76,6 +76,7 @@ namespace Cardboard.Editor
             Physics.simulationMode = SimulationMode.Script;
             try
             {
+                VerifyWorkerCut(game, camera);
                 player.transform.position = cuttingBoard.position - cuttingBoard.forward * .95f -
                     Vector3.up * (cuttingBoard.position.y - kitchen.transform.position.y);
                 var eyesAtBoard = player.transform.position + Vector3.up * 1.62f;
@@ -606,6 +607,66 @@ namespace Cardboard.Editor
             float facing = Vector3.Dot(food.Prop.Body.rotation * firstFace, Vector3.up);
             Check(facing < .62f && game.kitchen.pan.Contains(food.Prop.Body.position),
                 $"Rolling the actual spatula lands the slice on a fresh face ({facing:F2}, {food.Prop.Body.position - pan.position:F3}).");
+        }
+
+        static void VerifyWorkerCut(CardboardFactoryGame game, Transform camera)
+        {
+            var worker = game.crowd.runners.First(runner => runner && !runner.isPlayer);
+            var controller = worker.GetComponent<CharacterController>();
+            var home = new Pose(worker.transform.position, worker.transform.rotation);
+            var view = new Pose(camera.position, camera.rotation);
+            bool walking = controller.enabled;
+            try
+            {
+                worker.transform.SetPositionAndRotation(new Vector3(0, 15, 0), Quaternion.identity);
+                Physics.SyncTransforms();
+                camera.SetPositionAndRotation(worker.transform.position + new Vector3(0, 1.62f, -1.19f), Quaternion.Euler(-25, 0, 0));
+                Check(game.kitchen.Use(KitchenAction.Knife), "The kitchen knife can be carried to a worker.");
+                var knife = game.objectCarry.Held.GetComponent<FactoryKitchenUtensil>();
+                Step(game, .72f, true);
+                for (int pitch = -22; pitch <= 17; pitch += 3)
+                {
+                    camera.rotation = Quaternion.Euler(pitch, 0, 0);
+                    Step(game, .04f, true);
+                }
+                Check(controller.enabled && worker.puppet.gameObject.activeSelf, "Slow blade contact leaves the worker intact.");
+
+                camera.rotation = Quaternion.Euler(-25, 0, 0);
+                Step(game, .35f, true);
+                Call(knife, "RecordKnifeMotion", 41f);
+                camera.rotation = Quaternion.Euler(25, 0, 0);
+                Step(game, .20f, true);
+                var parts = Object.FindObjectsByType<Rigidbody>().Where(body => body.name == "Cut cardboard piece").ToArray();
+                Check(!controller.enabled && !worker.puppet.gameObject.activeSelf && parts.Length == 2 &&
+                    parts.All(part => !part.isKinematic && part.GetComponent<MeshFilter>().sharedMesh.GetIndexCount(1) > 0),
+                    "A fast blade contact splits the worker into two physical cardboard pieces.");
+
+                var cut = worker.GetComponent("FactoryWorkerCut");
+                var snapshot = Call(cut, "Snapshot", 0);
+                cut.GetType().GetField("recoverAt", Internal).SetValue(cut, Time.time - 1f);
+                Call(cut, "Update");
+                Check(controller.enabled && worker.puppet.gameObject.activeSelf && parts.All(part => !part.gameObject.activeSelf),
+                    "Recovery removes both pieces and returns control to the worker.");
+
+                var decoded = JsonUtility.FromJson(JsonUtility.ToJson(snapshot), snapshot.GetType());
+                var apply = cut.GetType().GetMethod("ApplySnapshot", BindingFlags.Static | BindingFlags.NonPublic);
+                apply.Invoke(null, new[] { worker, decoded, game.kitchen });
+                apply.Invoke(null, new[] { worker, decoded, game.kitchen });
+                var replicas = Object.FindObjectsByType<MeshFilter>().Where(part => part.name == "Cut cardboard piece").ToArray();
+                Check(!worker.puppet.gameObject.activeSelf && replicas.Length == 2 &&
+                    replicas.All(part => !part.GetComponent<Rigidbody>() &&
+                        parts.Any(body => Vector3.Distance(body.transform.position, part.transform.position) < .001f)),
+                    "A serialized co-op snapshot displays both cut pieces at the host positions without duplicating them.");
+            }
+            finally
+            {
+                var cut = worker.GetComponent("FactoryWorkerCut");
+                if (cut) Call(cut, "Restore");
+                game.objectCarry.Release(false);
+                worker.transform.SetPositionAndRotation(home.position, home.rotation);
+                controller.enabled = walking;
+                camera.SetPositionAndRotation(view.position, view.rotation);
+            }
         }
 
         static void Aim(Transform camera, Vector3 at) => camera.rotation = Quaternion.LookRotation(at - camera.position);

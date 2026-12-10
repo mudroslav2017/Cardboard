@@ -207,10 +207,10 @@ namespace Cardboard
             wasDipping = Dipping;
         }
 
-        void OnCollisionEnter(Collision collision) => ContactFood(collision);
-        void OnCollisionStay(Collision collision) => ContactFood(collision);
+        void OnCollisionEnter(Collision collision) => Contact(collision);
+        void OnCollisionStay(Collision collision) => Contact(collision);
 
-        void ContactFood(Collision collision)
+        void Contact(Collision collision)
         {
             if (!Prop.IsHeld || !kitchen.ToolsActive) return;
             if (Tool == Kind.Knife) Strike(collision);
@@ -222,6 +222,7 @@ namespace Cardboard
             if (strikeTravel < 7f || Time.time - lastStrike > .19f) return;
 
             var food = collision.collider.GetComponentInParent<FactoryKitchenFood>();
+            var worker = !food ? collision.collider.GetComponentInParent<CardboardRunner>() : null;
             for (int i = 0; i < collision.contactCount; i++)
             {
                 var contact = collision.GetContact(i);
@@ -230,11 +231,18 @@ namespace Cardboard
                 Vector3 local = Quaternion.Inverse(body.rotation) * (contact.point - body.position);
                 if (local.y > .039f) continue;
                 Vector3 velocity = previousVelocity + Vector3.Cross(previousAngularVelocity, contact.point - body.worldCenterOfMass);
-                // On the first impact PhysX may have already stopped the edge against the food.
+                // On the first impact PhysX may have already stopped the edge against the target.
                 float down = Mathf.Max(-velocity.y, Mathf.Abs(collision.relativeVelocity.y));
                 if (down < .95f) continue;
-                if (food && kitchen.TryCut(food, body.position, body.rotation * Vector3.forward)) return;
-                if (!food && Time.time - lastTap > .15f && collision.collider.transform.IsChildOf(kitchen.board.transform))
+                Vector3 edge = body.rotation * Vector3.forward;
+                if (food && kitchen.TryCut(food, body.position, edge)) return;
+                if (worker && FactoryWorkerCut.TryCut(worker, contact.point, edge, kitchen.CutEdge))
+                {
+                    strikeTravel = 0;
+                    kitchen.PlayCardboardCut(contact.point);
+                    return;
+                }
+                if (!food && !worker && Time.time - lastTap > .15f && collision.collider.transform.IsChildOf(kitchen.board.transform))
                 {
                     lastTap = Time.time;
                     kitchen.PlayKnifeTap(contact.point);

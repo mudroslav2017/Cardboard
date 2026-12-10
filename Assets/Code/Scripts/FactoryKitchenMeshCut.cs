@@ -248,7 +248,7 @@ namespace Cardboard
         }
 
         public static bool TrySplit(Mesh mesh, Vector3 point, Vector3 normal, Vector3 blade, float halfLength,
-            out Mesh first, out Mesh second)
+            out Mesh first, out Mesh second, bool separateCap = false)
         {
             first = second = null;
             var bounds = mesh.bounds;
@@ -262,8 +262,9 @@ namespace Cardboard
             var vertices = new Vertex[positions.Length];
             for (int i = 0; i < vertices.Length; i++) vertices[i] = new Vertex
             { position = positions[i], normal = normals[i], uv = texcoords.Length == positions.Length ? texcoords[i] : Vector2.zero };
-            var positive = new Half(mesh.subMeshCount);
-            var negative = new Half(mesh.subMeshCount);
+            int materials = mesh.subMeshCount + (separateCap ? 1 : 0);
+            var positive = new Half(materials);
+            var negative = new Half(materials);
             var seam = new List<(Vector3 a, Vector3 b)>();
             var triangle = new Vertex[3];
             var distances = new float[3];
@@ -322,7 +323,8 @@ namespace Cardboard
 
         static void Cap(Half positive, Half negative, List<(Vector3 a, Vector3 b)> seam, Vector3 normal)
         {
-            var u = Vector3.Cross(Vector3.up, normal).normalized;
+            var reference = Mathf.Abs(normal.y) > .99f ? Vector3.forward : Vector3.up;
+            var u = Vector3.Cross(reference, normal).normalized;
             var v = Vector3.Cross(normal, u);
             var loop = new List<Vector3>();
             while (seam.Count > 0)

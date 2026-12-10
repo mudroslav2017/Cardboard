@@ -30,7 +30,7 @@ namespace Cardboard
 
             internal CardboardRunner Worker => worker;
             internal MeshFilter Sheet { get; private set; }
-            internal bool Interrupted => worker && (worker.IsTackDown || worker.HeldForDrawing || worker.IsFolded) ||
+            internal bool Interrupted => worker && (worker.IsTackDown || worker.HeldForDrawing || worker.IsDetached) ||
                 reaction && reaction.Reacting || wet && wet.IsWet;
             internal Vector3 offset, scale = Vector3.one;
             internal Quaternion workPose = Quaternion.identity;

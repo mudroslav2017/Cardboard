@@ -860,9 +860,6 @@ namespace Cardboard
             if (shift.LocalPeels) prompt = "LMB + move - peel   •   mouse wheel - turn   •   E - leave";
             else if (shift.NearKitchen(localPlayer.transform.position) && !string.IsNullOrEmpty(shift.KitchenHint)) prompt = shift.KitchenHint;
             else if (target && target.TryGetComponent(out FactoryKitchenControl kitchenControl)) prompt = kitchenControl.Prompt;
-            if (game.ratHunt && localPlayer.InSewer)
-                GUI.Box(new Rect(16, 156, 245, 45), "Rats " + game.ratHunt.Food + "/" + FactoryRatHunt.Quota +
-                    "  |  Strikes " + game.ratHunt.Strikes + "/" + FactoryRatHunt.StrikeLimit);
             if (target && target.TryGetComponent(out FactoryStationControl control) && control.station == station)
                 prompt = draggingWheel ? "Move the mouse clockwise to cut" :
                     station.CanInteract(control.part, control.number, shift.Local) ? prompt : "Control unavailable";

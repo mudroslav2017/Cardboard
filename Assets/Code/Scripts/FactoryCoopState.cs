@@ -112,6 +112,14 @@ namespace Cardboard
     }
 
     [Serializable]
+    internal struct FactoryCoopWorkerCut
+    {
+        public int Worker;
+        public Vector3 Point, Normal;
+        public FactoryCoopObjectPose First, Second;
+    }
+
+    [Serializable]
     internal sealed class FactoryCoopLunchState
     {
         public LunchState State;
@@ -244,6 +252,7 @@ namespace Cardboard
         public string Notice;
         public FactoryCoopPartState[] Parts;
         public FactoryCoopPose[] Workers;
+        public FactoryCoopWorkerCut[] WorkerCuts;
         public FactoryCoopPose[] Props;
         public FactoryCoopStroke[] Strokes;
         public FactoryCoopLunchState Lunch;

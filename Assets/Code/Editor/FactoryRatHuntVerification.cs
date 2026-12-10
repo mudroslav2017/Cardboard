@@ -216,11 +216,17 @@ namespace Cardboard.Editor
             Check(hunt.Food == 0 && hunt.Strikes == 0 && !hunt.Delivered && wrong.All(item => item.Available),
                 "A new task restores quota, strikes and forbidden items.");
             Use(hatch, surface.position + Vector3.up * 1.62f);
-            for (int i = 0; i < 3; i++) Grab(wrong[i]);
-            Check(hunt.Strikes == 3 && game.State == FactoryState.Chased && game.CaptureActive && !player.InSewer,
-                "Only the third strike starts the existing factory pursuit at the hatch.");
-            game.captureSequence.Cancel();
-            Debug.Log("Rat hunt verified: animated grip, swallowed hazards, instruction grip inertia, basket pour, ten crate rats, delivery, strikes and capture.");
+            for (int i = 0; i < 2 * FactoryRatHunt.StrikeLimit + 1; i++)
+            {
+                Grab(wrong[i]);
+                int pickups = i + 1;
+                Check(hunt.Strikes == pickups % FactoryRatHunt.StrikeLimit &&
+                    game.Mistakes == pickups / FactoryRatHunt.StrikeLimit,
+                    "Every three forbidden pickups add exactly one suspicion mark and reset the strike counter.");
+                Check(game.State == FactoryState.Working && !game.CaptureActive && player.InSewer && hunt.CanGrab,
+                    "A suspicion mark below the shift limit lets the player keep collecting in the sewer.");
+            }
+            Debug.Log("Rat hunt verified: animated grip, swallowed hazards, basket pour, ten crate rats, delivery and one suspicion mark per three strikes.");
         }
 
         static void Check(bool condition, string message)

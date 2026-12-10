@@ -19,6 +19,9 @@ namespace Cardboard
         internal FactoryWorkerRepair Repair { get; set; }
         internal bool Injured => Repair && Repair.Active;
         internal bool IsFolded { get; set; }
+        internal FactoryWorkerCut Cut { get; set; }
+        internal bool IsCut => Cut && Cut.Active;
+        internal bool IsDetached => IsFolded || IsCut;
         float cycle, jumpHeight, jumpVelocity;
         float restUntil, nextRest, paintHoldUntil;
         System.Random restRandom;
@@ -64,7 +67,7 @@ namespace Cardboard
         public void TickMovement(float dt)
         {
             if (dt<=0) return;
-            if (IsTackDown || Injured || IsFolded) { velocity = Vector3.zero; speed = 0f; return; }
+            if (IsTackDown || Injured || IsDetached) { velocity = Vector3.zero; speed = 0f; return; }
             var factory=CardboardFactoryGame.Instance;
             var crane = isPlayer && factory ? factory.craneJob : null;
             var production = isPlayer && factory ? factory.production : null;
@@ -154,7 +157,7 @@ namespace Cardboard
                 if (CardboardWorld.Instance)
                 foreach (var other in CardboardWorld.Instance.runners)
                 {
-                    if (!other || other==this || other.IsFolded) continue;
+                    if (!other || other==this || other.IsDetached) continue;
                     if(chasing && other.isPlayer) continue;
                     Vector3 separation=transform.position-other.transform.position;
                     if(galleryDiner && Mathf.Abs(separation.y)>.7f)continue;
@@ -308,7 +311,7 @@ namespace Cardboard
 
         public void Pose(float phase,float walk)
         {
-            if (!puppet || IsFolded) return;
+            if (!puppet || IsDetached) return;
             if(!isPlayer && Time.time<paintHoldUntil) return;
             PosePuppet(phase, walk);
         }

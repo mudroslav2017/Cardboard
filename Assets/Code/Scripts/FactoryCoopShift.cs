@@ -15,6 +15,7 @@ namespace Cardboard
         readonly CharacterController localBody;
         readonly FactoryDoor[] doors;
         readonly CardboardRunner[] workers;
+        readonly List<FactoryCoopWorkerCut> workerCuts = new();
         readonly FactorySewerAccess[] sewerAccesses;
         readonly FactoryCoopPlayer[] players = new FactoryCoopPlayer[MaximumPlayers];
         readonly Dictionary<int, LoosePart> parts = new Dictionary<int, LoosePart>();
@@ -521,8 +522,13 @@ namespace Cardboard
                 Id = pair.Key, Position = pair.Value.Body.position, Rotation = pair.Value.Body.rotation, Recipe = pair.Value.Recipe
             }).ToArray();
             for (int i = 0; i < doors.Length; i++) world.Doors[i] = doors[i].ReadCoopState();
+            workerCuts.Clear();
             for (int i = 0; i < workers.Length; i++)
+            {
                 world.Workers[i] = new FactoryCoopPose { Position = workers[i].transform.position, Rotation = workers[i].transform.rotation };
+                if (workers[i].IsCut) workerCuts.Add(workers[i].Cut.Snapshot(i));
+            }
+            world.WorkerCuts = workerCuts.ToArray();
             ReadSharedObjects();
             ReadCrane();
             ReadProduction();
@@ -624,12 +630,17 @@ namespace Cardboard
                 trayCarrier = incoming.Lunch.Carrier;
             }
             for (int i = 0; i < doors.Length; i++) doors[i].ApplyCoopState(incoming.Doors[i]);
+            int cutIndex = 0;
             for (int i = 0; i < workers.Length; i++)
             {
                 var worker = workers[i];
                 var pose = incoming.Workers[i];
                 float travel = Vector3.Distance(worker.transform.position, pose.Position);
                 worker.transform.SetPositionAndRotation(pose.Position, pose.Rotation);
+                if (kitchen && incoming.WorkerCuts != null && cutIndex < incoming.WorkerCuts.Length &&
+                    incoming.WorkerCuts[cutIndex].Worker == i)
+                    FactoryWorkerCut.ApplySnapshot(worker, incoming.WorkerCuts[cutIndex++], kitchen);
+                else if (worker.IsCut) worker.Cut.Restore();
                 worker.Pose(Time.time * 4 + i, Mathf.Clamp01(travel * 13));
             }
             foreach (var part in incoming.Parts)

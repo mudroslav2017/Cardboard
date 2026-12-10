@@ -19,7 +19,7 @@ namespace Cardboard
         public bool Delivered { get; private set; }
         public bool CanGrab => ToolsAvailable && InSewer && CanStartPickup;
         public bool CanDeliver => ToolsAvailable && !InSewer && FullBasket;
-        internal bool CanStartPickup => pickup.Target == 0 && Food < Quota && Strikes < StrikeLimit;
+        internal bool CanStartPickup => pickup.Target == 0 && Food < Quota;
         internal bool LocalCollecting => pickup.Target != 0 && (!game.MultiplayerPrototype ||
             pickup.Owner == game.CoopLocalPlayer?.Role);
         internal bool Pouring => pour.Owner != 0;
@@ -35,10 +35,10 @@ namespace Cardboard
         bool ToolsAvailable => ActiveGameplay && !game.CameraOverride && !CardboardMarker.DrawingMode &&
             !game.HandsBusy && !game.HasPart && (!game.R82C4916Item || !game.R82C4916Item.Drawn) && !Delivered &&
             (!InSewer || game.SewerToolsEquipped);
-        bool started;
         string feedback;
         float feedbackUntil, snapshotTime;
-        GUIStyle title, description, aim;
+        GUIStyle counter, aim;
+        Sprite ratIcon, droppingsIcon, feedbackIcon;
         FactoryCoopRatPickup pickup;
         FactoryCoopRatPour pour;
         FactoryRatPickupMotion motion;
@@ -53,8 +53,9 @@ namespace Cardboard
             CancelPickup();
             CancelPour();
             Food = Strikes = 0;
-            Delivered = started = false;
+            Delivered = false;
             feedback = "";
+            feedbackIcon = null;
             snapshotTime = 0;
             feedbackUntil = float.NegativeInfinity;
             foreach (var target in targets) target.ResetTarget();
@@ -82,7 +83,6 @@ namespace Cardboard
                 Owner = owner, Target = index + 1, BasketSlot = Food,
                 Source = new FactoryCoopPose { Position = source.position, Rotation = source.rotation }
             };
-            started = true;
             return true;
         }
 
@@ -138,10 +138,20 @@ namespace Cardboard
             else
             {
                 Strikes++;
-                string item = target.food == FactoryRatFood.RottenRat ? "Rotten rat" : "Droppings";
-                SetFeedback(item + " swallowed. Strike " + Strikes + " / " + StrikeLimit + ".");
+                bool rotten = target.food == FactoryRatFood.RottenRat;
+                var icon = FactoryItemIcons.Load(rotten ? "RottenRat" : "Droppings");
+                if (Strikes == StrikeLimit)
+                {
+                    Strikes = 0;
+                    string reason = $"{StrikeLimit}/{StrikeLimit} sewer strikes. +1 suspicion.";
+                    SetFeedback(reason, icon);
+                    game.RegisterMistake(reason);
+                    return;
+                }
+
+                string item = rotten ? "Rotten rat" : "Droppings";
+                SetFeedback(item + " swallowed. Strike " + Strikes + " / " + StrikeLimit + ".", icon);
                 game.PlayCaptureSound("wrong");
-                if (Strikes == StrikeLimit) game.Capture(FactoryDeath.Press);
             }
         }
 
@@ -198,9 +208,10 @@ namespace Cardboard
             if (game && game.kitchen) game.kitchen.ShowCrateRats(game.kitchen.RatStock);
         }
 
-        void SetFeedback(string message)
+        void SetFeedback(string message, Sprite icon = null)
         {
             feedback = message;
+            feedbackIcon = icon;
             feedbackUntil = Time.time + 4f;
         }
 
@@ -217,7 +228,7 @@ namespace Cardboard
 
         internal void PresentTools(float dt = 0)
         {
-            bool showTools = ToolsAvailable && Strikes < StrikeLimit;
+            bool showTools = ToolsAvailable;
             grabber.gameObject.SetActive(showTools && InSewer);
             basket.gameObject.SetActive(showTools && !Pouring && (InSewer || Food == Quota));
             float preview = snapshotTime > 0 ? Mathf.Clamp(Time.time - snapshotTime, 0, .1f) : 0;
@@ -251,14 +262,12 @@ namespace Cardboard
         public void Tick(float dt)
         {
             if (!ActiveGameplay || !InSewer) return;
-            started = true;
             foreach (var target in targets) target.Tick(dt, CardboardRunner.Player.transform.position);
         }
 
         internal void TickCoop(float dt, Vector3 position)
         {
             if (game.State != FactoryState.Working || Delivered) return;
-            started = true;
             foreach (var target in targets) target.Tick(dt, position);
         }
 
@@ -270,7 +279,6 @@ namespace Cardboard
             pickup = current;
             pour = currentPour;
             snapshotTime = Time.time;
-            started |= pickup.Target != 0 || food > 0 || strikes > 0;
             Food = food;
             Strikes = strikes;
             Delivered = delivered;
@@ -279,13 +287,13 @@ namespace Cardboard
 
         void OnGUI()
         {
-            if (!game || game.MenuActive || game.Ended || game.FilmActive || game.CameraOverride ||
-                (game.CaptureActive && Strikes != StrikeLimit)) return;
-            bool showingFeedback = Time.time < feedbackUntil && (game.MultiplayerPrototype || !InSewer);
-            if (game.CaptureActive && !showingFeedback) return;
+            if (!game || (game.MultiplayerPrototype ? game.CoopInputBlocked : game.MenuActive) ||
+                game.Ended || game.FilmActive || game.CameraOverride || game.CaptureActive) return;
+            bool showingFeedback = Time.time < feedbackUntil &&
+                (game.MultiplayerPrototype || !InSewer || feedbackIcon || Food == Quota);
             var focus = game.Focus;
             bool atHatch = focus && focus.action == FactoryAction.SewerAccess;
-            bool showTask = game.MultiplayerPrototype && started && (!Delivered || showingFeedback);
+            bool showTask = InSewer;
             bool showAim = !CardboardMarker.DrawingMode && (!game.R82C4916Item || !game.R82C4916Item.Drawn) &&
                 (InSewer && game.SewerToolsEquipped || atHatch || CanDeliver && focus &&
                 focus.action == FactoryAction.RatDelivery);
@@ -300,18 +308,12 @@ namespace Cardboard
             float width = Screen.width / scale, height = Screen.height / scale;
             if (showTask)
             {
-                title ??= Style(22, FontStyle.Bold, TextAnchor.MiddleLeft);
-                description ??= Style(15, FontStyle.Normal, TextAnchor.MiddleLeft);
-                // The repair counter occupies the first 104 units on the 1000-high HUD canvas.
-                float top = height * .125f;
-                Panel(new Rect(22, top, 334, 108));
-                GUI.Label(new Rect(37, top + 5, 304, 32), $"Kitchen food   {Food} / {Quota}", title);
-                GUI.Label(new Rect(37, top + 40, 304, 26), $"Strikes   {Strikes} / {StrikeLimit}", description);
-                string instruction = Strikes == StrikeLimit ? "The guards are coming." : Delivered ? "Food delivered" :
-                    Pouring ? "Emptying basket into the kitchen crate" :
-                    Food == Quota ? "Empty the basket into the kitchen crate" :
-                    InSewer ? "Aim and press E. Catch live rats only." : "Return to the sewer to catch live rats";
-                GUI.Label(new Rect(37, top + 71, 304, 28), instruction, description);
+                counter ??= Style(22, FontStyle.Bold, TextAnchor.MiddleLeft);
+                if (!ratIcon) ratIcon = FactoryItemIcons.Load("Rat");
+                if (!droppingsIcon) droppingsIcon = FactoryItemIcons.Load("Droppings");
+                float top = Mathf.Max(height * .125f, game.MultiplayerPrototype ? 158f / scale : 0f);
+                DrawCounter(new Rect(22, top, 113, 48), ratIcon, $"{Food}/{Quota}");
+                DrawCounter(new Rect(143, top, 96, 48), droppingsIcon, $"{Strikes}/{StrikeLimit}");
             }
             if (showAim)
             {
@@ -328,10 +330,23 @@ namespace Cardboard
             {
                 var label = new Rect(width / 2 - 220, height - 93, 440, 37);
                 Panel(label);
+                if (feedbackIcon)
+                {
+                    GUI.DrawTexture(new Rect(label.x + 12, label.y + 2, 33, 33), feedbackIcon.texture, ScaleMode.ScaleToFit);
+                    label.xMin += 45;
+                }
                 GUI.Label(label, feedback, aim);
             }
             GUI.matrix = matrix;
             GUI.color = color;
+        }
+
+        void DrawCounter(Rect panel, Sprite icon, string value)
+        {
+            Panel(panel);
+            if (icon)
+                GUI.DrawTexture(new Rect(panel.x + 6, panel.y + 2, 44, 44), icon.texture, ScaleMode.ScaleToFit);
+            GUI.Label(new Rect(panel.x + 51, panel.y, panel.width - 51, panel.height), value, counter);
         }
 
         static GUIStyle Style(int size, FontStyle weight, TextAnchor align)

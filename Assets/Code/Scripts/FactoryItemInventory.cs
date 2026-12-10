@@ -228,7 +228,12 @@ namespace Cardboard
         {
             if (equippedSlot < 0 || !equipped) return;
             ClearPreview(equippedSlot);
-            previews[equippedSlot] = CreatePreview(equipped, slots[equippedSlot], new Vector3(0f, .05f, -.34f), .82f);
+            var slot = slots[equippedSlot];
+            var position = new Vector3(0f, .05f, -.34f);
+            var icon = FactoryItemIcons.ForItem(view.game, equipped);
+            previews[equippedSlot] = icon
+                ? CreateIconPreview(icon, slot, position)
+                : CreatePreview(equipped, slot, position, .82f);
         }
 
         void RemoveItem(int index)
@@ -316,6 +321,24 @@ namespace Cardboard
             previews[index].gameObject.SetActive(false);
             Destroy(previews[index].gameObject);
             previews[index] = null;
+        }
+
+        Transform CreateIconPreview(Sprite icon, Transform slot, Vector3 position)
+        {
+            var holder = CardboardArt.Group("Inventory item icon", slot, position);
+            holder.gameObject.layer = FactoryInventorySlot.Layer;
+            holder.gameObject.AddComponent<MeshFilter>().sharedMesh = view.marker.GetComponent<MeshFilter>().sharedMesh;
+            var renderer = holder.gameObject.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = view.marker.GetComponent<MeshRenderer>().sharedMaterial;
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            var surface = new MaterialPropertyBlock();
+            surface.SetTexture("_BaseMap", icon.texture);
+            renderer.SetPropertyBlock(surface);
+            var size = icon.rect.size;
+            float scale = .96f / Mathf.Max(size.x, size.y);
+            holder.localScale = new Vector3(size.x * scale, size.y * scale, 1f);
+            return holder;
         }
 
         static Transform CreatePreview(Transform item, Transform slot, Vector3 position, float size)

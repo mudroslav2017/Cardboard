@@ -36,7 +36,7 @@ namespace Cardboard
         public void Notice(float duration=2.7f,FactoryWorkerEmotion emotion=FactoryWorkerEmotion.Machine)
         {
             if(!worker)worker=GetComponent<CardboardRunner>();
-            if(!worker || worker.isPlayer || worker.IsFolded)return;
+            if(!worker || worker.isPlayer || worker.IsDetached)return;
             bool already=Reacting;lookUntil=Time.time+duration;
             if(!already){struckAt=Time.time;localHit=Vector3.zero;}
             SetEmotion(emotion);if(message)message.gameObject.SetActive(true);

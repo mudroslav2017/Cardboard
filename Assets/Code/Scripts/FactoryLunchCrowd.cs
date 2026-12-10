@@ -330,6 +330,7 @@ namespace Cardboard
                     continue;
                 }
                 if(diner.done) continue;complete=false;
+                if(worker.IsCut) continue;
                 // Lunch owns the trip through the doorway; normal work AI resumes inside the workshop.
                 if(Returning && !galleryFloor && worker.transform.position.z>CardboardFactoryWorld.WorkshopSouth+1)
                 {diner.done=true;worker.PauseFor(0);continue;}
