@@ -73,7 +73,7 @@ namespace Cardboard.Editor
             material = new Material(Shader.Find("Universal Render Pipeline/Lit"));
             material.color = Color.white;
             material.mainTexture = grid;
-            material.SetFloat("_Smoothness", .12f);
+            material.SetFloat("_Smoothness", 0f);
             AssetDatabase.CreateAsset(material, GridMaterial);
             return material;
         }

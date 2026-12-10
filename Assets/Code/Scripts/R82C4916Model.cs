@@ -25,20 +25,20 @@ namespace Cardboard
             Mesh = mesh;
             Surfaces = new[]
             {
-                Surface(shader, new Color(.31f, .36f, .39f), .42f, .32f),
-                Surface(shader, new Color(.20f, .25f, .27f), .30f, .25f)
+                Surface(shader, new Color(.31f, .36f, .39f), .42f),
+                Surface(shader, new Color(.20f, .25f, .27f), .30f)
             };
-            Trace = Surface(shader, new Color(.52f, .92f, 1f), 0f, 0f);
+            Trace = Surface(shader, new Color(.52f, .92f, 1f), 0f);
             Trace.EnableKeyword("_EMISSION");
             Trace.SetColor("_EmissionColor", new Color(.28f, .83f, 1f) * 1.8f);
         }
 
-        static Material Surface(Shader shader, Color color, float metallic, float smoothness)
+        static Material Surface(Shader shader, Color color, float metallic)
         {
             var surface = new Material(shader) { name = Id, hideFlags = HideFlags.HideAndDontSave };
             surface.SetColor("_BaseColor", color);
             surface.SetFloat("_Metallic", metallic);
-            surface.SetFloat("_Smoothness", smoothness);
+            surface.SetFloat("_Smoothness", 0f);
             return surface;
         }
 

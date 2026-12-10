@@ -141,14 +141,14 @@ namespace Cardboard.Editor
                 tiles = Group(root, "Tunnel tiles", Vector3.zero);
                 fixtures = Group(root, "Lamps and route markers", Vector3.zero);
                 accesses = Group(root, "Maintenance hatches", Vector3.zero);
-                stone = Lit("Sewer Stone", new Color(.34f, .36f, .34f), .08f, new Color(.043f, .048f, .045f));
-                block = Lit("Sewer Blocks", new Color(.245f, .28f, .275f), .13f, new Color(.03f, .033f, .032f));
-                waterBlue = Lit("Sewer Blue Water", new Color(.085f, .28f, .37f), .79f, new Color(.028f, .09f, .13f));
-                waterSludge = Lit("Sewer Dark Water", new Color(.13f, .22f, .21f), .72f, new Color(.016f, .034f, .031f));
-                metal = Lit("Sewer Iron", new Color(.105f, .13f, .13f), .35f);
-                stripe = Lit("Sewer Yellow Paint", new Color(.74f, .52f, .14f), .22f);
-                warmGlass = Lit("Sewer Lamp Glass", new Color(.9f, .65f, .34f), .30f, new Color(1.5f, .85f, .38f));
-                blueGlass = Lit("Sewer Blue Marker", new Color(.18f, .65f, .9f), .25f, new Color(.10f, .58f, 1.4f));
+                stone = Lit("Sewer Stone", new Color(.34f, .36f, .34f), new Color(.043f, .048f, .045f));
+                block = Lit("Sewer Blocks", new Color(.245f, .28f, .275f), new Color(.03f, .033f, .032f));
+                waterBlue = Lit("Sewer Blue Water", new Color(.085f, .28f, .37f), new Color(.028f, .09f, .13f));
+                waterSludge = Lit("Sewer Dark Water", new Color(.13f, .22f, .21f), new Color(.016f, .034f, .031f));
+                metal = Lit("Sewer Iron", new Color(.105f, .13f, .13f));
+                stripe = Lit("Sewer Yellow Paint", new Color(.74f, .52f, .14f));
+                warmGlass = Lit("Sewer Lamp Glass", new Color(.9f, .65f, .34f), new Color(1.5f, .85f, .38f));
+                blueGlass = Lit("Sewer Blue Marker", new Color(.18f, .65f, .9f), new Color(.10f, .58f, 1.4f));
                 foreach (var name in Corners.Select(corner => corner.name).Concat(new[] { "entry", "yrotate" }))
                 {
                     var path = AssetFolder + name + ".fbx";
@@ -402,7 +402,7 @@ namespace Cardboard.Editor
             renderer.shadowCastingMode = ShadowCastingMode.Off;
         }
 
-        static Material Lit(string name, Color color, float smoothness, Color emission = default)
+        static Material Lit(string name, Color color, Color emission = default)
         {
             string path = AssetFolder + name + ".mat";
             var material = AssetDatabase.LoadAssetAtPath<Material>(path);
@@ -412,7 +412,7 @@ namespace Cardboard.Editor
                 AssetDatabase.CreateAsset(material, path);
             }
             material.SetColor("_BaseColor", color);
-            material.SetFloat("_Smoothness", smoothness);
+            material.SetFloat("_Smoothness", 0f);
             if (emission.maxColorComponent > 0)
             {
                 material.EnableKeyword("_EMISSION");

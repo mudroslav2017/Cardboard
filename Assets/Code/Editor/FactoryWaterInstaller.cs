@@ -46,7 +46,7 @@ namespace Cardboard.Editor
             var metal = Material("Pale blue bucket paper", game.gearPaper, new Color(.39f, .67f, .69f));
             var liquid = Material("Water in the bucket", game.gearPaper, new Color(.22f, .64f, .77f));
             liquid.SetTexture("_BaseMap", null);
-            liquid.SetFloat("_Smoothness", .72f);
+            liquid.SetFloat("_Smoothness", 0f);
             var effects = new Material(Shader.Find("Cardboard/Workshop Fluid Sprite")) { name = "Water and dryer particles" };
             Store(effects);
             var profile = BucketMesh();

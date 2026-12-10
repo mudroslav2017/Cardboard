@@ -321,12 +321,12 @@ namespace Cardboard.Editor
             {
                 this.reuseExisting = reuseExisting;
                 if (!rat) throw new InvalidOperationException("Ratv2.fbx is required.");
-                shadow = Lit("Pipe interior", "17201F", "080B0A", 0);
-                lens = Lit("Amber marker lens", "D8B158", "FFD177", .2f);
-                tail = Lit("Rat tail", "CB8C77", "8A5D50", .1f);
-                fur = Lit("Rat fur", "BBB0AE", "6B6360", .05f);
-                mold = Lit("Mold", "BAC66B", "93974F", .08f);
-                spoiled = Lit("Spoiled fur", "8A9277", "596148", .05f);
+                shadow = Lit("Pipe interior", "17201F", "080B0A");
+                lens = Lit("Amber marker lens", "D8B158", "FFD177");
+                tail = Lit("Rat tail", "CB8C77", "8A5D50");
+                fur = Lit("Rat fur", "BBB0AE", "6B6360");
+                mold = Lit("Mold", "BAC66B", "93974F");
+                spoiled = Lit("Spoiled fur", "8A9277", "596148");
             }
 
             T Save<T>(T item, string name) where T : Object
@@ -354,12 +354,12 @@ namespace Cardboard.Editor
                 return item;
             }
 
-            Material Lit(string name, string color, string emission, float smoothness)
+            Material Lit(string name, string color, string emission)
             {
                 var material = new Material(Shader.Find("Universal Render Pipeline/Lit"));
                 material.SetColor("_BaseColor", Hex(color));
                 material.SetColor("_EmissionColor", Hex(emission) * .56f);
-                material.SetFloat("_Smoothness", smoothness);
+                material.SetFloat("_Smoothness", 0f);
                 material.EnableKeyword("_EMISSION");
                 return Save(material, name);
             }

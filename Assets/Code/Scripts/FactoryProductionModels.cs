@@ -77,9 +77,7 @@ namespace Cardboard
         MaterialPropertyBlock tint;
         MaterialPropertyBlock Tint => tint ??= new MaterialPropertyBlock();
         [SerializeField] Transform timingCursor, timingZone;
-        [SerializeField] Renderer timingZoneInk;
-        [SerializeField] Renderer[] cutPips = new Renderer[4];
-        [SerializeField] Renderer[] missPips = new Renderer[3];
+        [SerializeField] float timingHalfLength = 1.36f;
         [SerializeField] Transform[] pressRollers = new Transform[3];
         [SerializeField] List<Transform> infeedSlats = new List<Transform>();
         [SerializeField] List<Transform> outfeedSlats = new List<Transform>();
@@ -238,14 +236,9 @@ namespace Cardboard
             panel.localRotation = Quaternion.Euler(0, 0, 22f);
             Box("Projecting timing console", panel, Vector3.zero, new Vector3(.68f, .15f, 3.53f), kraft, true);
             Box("Recessed guide track", panel, new Vector3(0, .079f, 0), new Vector3(.235f, .018f, 2.86f), Ink);
-            timingZone = Box("Timing window", panel, new Vector3(0, .093f, 0), new Vector3(.215f, .012f, .2f), honey);
-            timingZoneInk = timingZone.GetComponent<Renderer>();
+            timingZone = Box("Timing window", panel, new Vector3(0, .093f, 0), new Vector3(.215f, .012f, .2f), StartGreen);
             timingCursor = Box("Sliding timing needle", panel, new Vector3(0, .122f, 0), new Vector3(.32f, .045f, .038f), Marking);
-            for (int i = 0; i < cutPips.Length; i++)
-                cutPips[i] = Round("Cut progress", panel, new Vector3(.213f, .086f, .16f + .124f * i), Vector3.up, .033f, .021f, Ink).GetComponent<Renderer>();
-            for (int i = 0; i < missPips.Length; i++)
-                missPips[i] = Round("Miss indicator", panel, new Vector3(.213f, .086f, -.16f - .124f * i), Vector3.up, .033f, .021f, Ink).GetComponent<Renderer>();
-            PresentTiming(false, 0, .5f, .086f, 0, 0, 0);
+            PresentTiming(false, 0, .5f, .086f);
 
             Round("Start key surround", lathe, new Vector3(-.69f, 1.15f, 1.44f), OperatorSide, .141f, .10f, Ink);
             LatheMotorButton = Round("Start key", lathe, new Vector3(-.758f, 1.15f, 1.44f), OperatorSide, .097f, .07f, StartGreen);
@@ -256,7 +249,7 @@ namespace Cardboard
             LatheEject = Group("Lathe ejection landing", lathe, new Vector3(-3.33f, .015f, 1.35f));
         }
 
-        public void PresentTiming(bool running, float cursor, float target, float radius, int cuts, int misses, int result)
+        public void PresentTiming(bool running, float cursor, float target, float radius)
         {
             if (legacy || !timingCursor) return;
             bool wasRunning = timingCursor.gameObject.activeSelf;
@@ -265,22 +258,17 @@ namespace Cardboard
                 timingZone.gameObject.SetActive(running);
                 timingCursor.gameObject.SetActive(running);
             }
-            if (!running && !wasRunning) return;
-            timingCursor.localPosition = new Vector3(0, .122f, Mathf.Lerp(1.36f, -1.36f, cursor));
-            timingZone.localPosition = new Vector3(0, .093f, Mathf.Lerp(1.36f, -1.36f, target));
-            timingZone.localScale = new Vector3(.215f, .012f, 5.44f * radius);
-            Color green = new Color(.47f, .78f, .40f);
-            Color red = new Color(.88f, .33f, .23f);
-            SetPanelInk(timingZoneInk, result < 0 ? red : result > 0 ? green : new Color(1f, .75f, .30f));
-            for (int i = 0; i < cutPips.Length; i++) SetPanelInk(cutPips[i], running && i < cuts ? green : Ink);
-            for (int i = 0; i < missPips.Length; i++) SetPanelInk(missPips[i], running && i < misses ? red : Ink);
-        }
+            if (!running) return;
 
-        void SetPanelInk(Renderer renderer, Color color)
-        {
-            renderer.GetPropertyBlock(Tint);
-            Tint.SetColor(BaseColor, color);
-            renderer.SetPropertyBlock(Tint);
+            var cursorPosition = timingCursor.localPosition;
+            cursorPosition.z = Mathf.Lerp(timingHalfLength, -timingHalfLength, cursor);
+            timingCursor.localPosition = cursorPosition;
+            var zonePosition = timingZone.localPosition;
+            zonePosition.z = Mathf.Lerp(timingHalfLength, -timingHalfLength, target);
+            timingZone.localPosition = zonePosition;
+            var zoneSize = timingZone.localScale;
+            zoneSize.z = 4f * timingHalfLength * radius;
+            timingZone.localScale = zoneSize;
         }
 
         public void UseLegacyLathe()

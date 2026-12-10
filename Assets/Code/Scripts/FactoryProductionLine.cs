@@ -794,7 +794,7 @@ namespace Cardboard
         }
 
         void PresentLatheTiming() =>
-            models.PresentTiming(LatheRunning, TimingCursor, WindowCenter, WindowRadius, Cuts, Misses, StrikeResult);
+            models.PresentTiming(LatheRunning, TimingCursor, WindowCenter, WindowRadius);
 
         void RefreshPrompts()
         {
