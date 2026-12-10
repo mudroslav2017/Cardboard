@@ -346,6 +346,7 @@ namespace Cardboard
                 case KitchenAction.Bowl: return HeldUtensil == ladle;
                 case KitchenAction.Bin: return HeldFood;
                 case KitchenAction.Tray: return Service.OwnsBowl(Held);
+                case KitchenAction.Bell: return Service.QueueEnabled;
                 default: return false;
             }
         }
@@ -403,7 +404,9 @@ namespace Cardboard
 
         public bool Use(KitchenAction action, int slot = 0)
         {
-            if (!Active || game.HasPart || game.HandsBusy && !AcceptsHeld(action)) return false;
+            if (!Active) return false;
+            if (action == KitchenAction.Bell) return Service.RingBell();
+            if (game.HasPart || game.HandsBusy && !AcceptsHeld(action)) return false;
             switch (action)
             {
                 case KitchenAction.Rat:
@@ -437,7 +440,6 @@ namespace Cardboard
                 case KitchenAction.Serve: return (Portions > 0 || Service.HasScoop) && ladle.Take(game);
                 case KitchenAction.Bowl: return Service.TakeBowl(slot);
                 case KitchenAction.Tray: return Service.SetBowlOnTray(slot, Held);
-                case KitchenAction.Bell: return Service.RingBell();
                 case KitchenAction.Bin:
                     if (!HeldFood) return false;
                     var discarded = HeldFood;

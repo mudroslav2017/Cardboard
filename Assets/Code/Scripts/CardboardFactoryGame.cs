@@ -513,6 +513,12 @@ namespace Cardboard
         public void Interact()
         {
             if(Ended || RatActionActive || (craneJob && craneJob.HoldsPlayer))return;
+            if (!MultiplayerPrototype && Focus && Focus.TryGetComponent(out FactoryKitchenControl bell) &&
+                bell.action == KitchenAction.Bell)
+            {
+                if (bell.Use()) Focus = null;
+                return;
+            }
             if (!MultiplayerPrototype && itemInventory && Focus && !(lunch && lunch.NearDestination) && IsInventoryPickup(Focus))
             {
                 var pickup = Focus;

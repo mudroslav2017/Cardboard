@@ -281,18 +281,16 @@ namespace Cardboard
         {
             if (!game || game.MenuActive || game.Ended || game.FilmActive || game.CameraOverride ||
                 (game.CaptureActive && Strikes != StrikeLimit)) return;
-            bool showingFeedback = Time.time < feedbackUntil;
+            bool showingFeedback = Time.time < feedbackUntil && (game.MultiplayerPrototype || !InSewer);
             if (game.CaptureActive && !showingFeedback) return;
             var focus = game.Focus;
             bool atHatch = focus && focus.action == FactoryAction.SewerAccess;
-            bool showTask = started && (!Delivered || showingFeedback);
+            bool showTask = game.MultiplayerPrototype && started && (!Delivered || showingFeedback);
             bool showAim = !CardboardMarker.DrawingMode && (!game.R82C4916Item || !game.R82C4916Item.Drawn) &&
                 (InSewer && game.SewerToolsEquipped || atHatch || CanDeliver && focus &&
                 focus.action == FactoryAction.RatDelivery);
-            if (!showTask && !showAim) return;
+            if (!showTask && !showAim && !showingFeedback) return;
 
-            title ??= Style(22, FontStyle.Bold, TextAnchor.MiddleLeft);
-            description ??= Style(15, FontStyle.Normal, TextAnchor.MiddleLeft);
             aim ??= Style(16, FontStyle.Bold, TextAnchor.MiddleCenter);
             float scale = Mathf.Min(Screen.width / 1080f, Screen.height / 660f);
             if (scale <= 0) return;
@@ -302,6 +300,8 @@ namespace Cardboard
             float width = Screen.width / scale, height = Screen.height / scale;
             if (showTask)
             {
+                title ??= Style(22, FontStyle.Bold, TextAnchor.MiddleLeft);
+                description ??= Style(15, FontStyle.Normal, TextAnchor.MiddleLeft);
                 // The repair counter occupies the first 104 units on the 1000-high HUD canvas.
                 float top = height * .125f;
                 Panel(new Rect(22, top, 334, 108));

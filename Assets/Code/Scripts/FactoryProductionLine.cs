@@ -473,7 +473,8 @@ namespace Cardboard
             puppetHome = rider.puppet.localPosition;
             puppetScale = rider.puppet.localScale;
             puppetRotation = rider.puppet.localRotation;
-            if (kind == Ride.Winding) rider.SetPuppetVisible(true);
+            if (kind == Ride.Winding && (!rider.isPlayer || !game.MultiplayerPrototype))
+                rider.puppet.gameObject.SetActive(true);
         }
 
         void TickRide(float dt)
@@ -498,7 +499,7 @@ namespace Cardboard
                 windingAngle += Mathf.Lerp(240f, 1470f, acceleration) * dt;
                 models.LatheRotor.Rotate(Vector3.up, Mathf.Lerp(390f, 1250f, acceleration) * dt, Space.Self);
                 Vector3 spindle = models.LatheSocket.position;
-                Vector3 outward = -transform.right;
+                Vector3 outward = game.MultiplayerPrototype ? -transform.right : -models.LatheOperator.right;
                 rider.transform.position = Vector3.Lerp(rideOrigin, spindle + SpindleOrbit(models.LatheRotor.up, outward, windingAngle),
                     Mathf.SmoothStep(0f, 1f, rideTime / .3f));
                 PoseCrumple(Quaternion.AngleAxis(windingAngle, Vector3.forward), acceleration * .65f);
@@ -593,7 +594,10 @@ namespace Cardboard
                 rotation = Quaternion.LookRotation(transform.forward + Vector3.down * .08f);
                 return true;
             }
-            position = models.LatheEject.position - transform.right * 1.85f - transform.forward * 2.6f + Vector3.up * 2.35f;
+            position = game.MultiplayerPrototype
+                ? models.LatheEject.position - transform.right * 1.85f - transform.forward * 2.6f + Vector3.up * 2.35f
+                : models.LatheSocket.position - models.LatheOperator.right * 3.65f +
+                    models.LatheRotor.up * .32f + Vector3.up * 1.28f;
             Vector3 subject = rider.transform.position + Vector3.up * (ride == Ride.Crumpled ? .35f : .60f);
             rotation = Quaternion.LookRotation(subject - position);
             return true;

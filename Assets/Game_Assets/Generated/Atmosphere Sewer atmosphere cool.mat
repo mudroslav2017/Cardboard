@@ -29,6 +29,6 @@ Material:
     - _Density: 0.047
     - _Smoothness: 0
     m_Colors:
-    - _ScatterColor: {r: 0.86899996, g: 0.876, b: 0.886, a: 1}
+    - _ScatterColor: {r: 1.05, g: 0.89, b: 0.7, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
