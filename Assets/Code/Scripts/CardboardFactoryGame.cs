@@ -373,6 +373,7 @@ namespace Cardboard
         {
             worker = null;
             bool handsBusy = !MultiplayerPrototype && HandsBusy;
+            var held = findWorker && itemInventory ? FactoryItemInventory.HeldObject(this) : null;
             int excluded = 1 << CardboardMarkerHand.HandLayer;
             if (!findWorker || handsBusy || HasPart) excluded |= 1 << 9;
             var hits=focusHits;int count=Physics.RaycastNonAlloc(ray,hits,3.5f,~excluded,QueryTriggerInteraction.Collide);
@@ -380,7 +381,7 @@ namespace Cardboard
             for(int i=0;i<count;i++)
             {
                 var hit=hits[i];
-                if(ignored && hit.collider==ignored)continue;
+                if(ignored && hit.collider==ignored || held && hit.collider.transform.IsChildOf(held))continue;
                 if (hit.collider.gameObject.layer == 9)
                 {
                     if (hit.distance <= FactoryPaperActions.Reach && hit.collider is CharacterController &&
@@ -410,7 +411,11 @@ namespace Cardboard
                     {
                         var control=hits[j].collider.GetComponent<FactoryStationControl>();
                         if(control && control.station==station && hits[j].distance-hit.distance<=.45f)
-                            return !handsBusy?control.GetComponent<FactoryInteractable>():null;
+                        {
+                            var stationTarget = control.GetComponent<FactoryInteractable>();
+                            return !handsBusy || findWorker && itemInventory && stationTarget && IsInventoryPickup(stationTarget)
+                                ? stationTarget : null;
+                        }
                     }
                 }
                 var target = hit.collider.GetComponentInParent<FactoryPalletAssembly>() is { } pallet && pallet.Active
@@ -426,7 +431,8 @@ namespace Cardboard
                     return null;
                 if (findWorker && !target && PaperActions && hit.distance <= FactoryPaperActions.Reach)
                     worker = hit.collider.GetComponentInParent<CardboardRunner>();
-                return handsBusy && target && !CanUseWithBusyHands(target)?null:target;
+                return handsBusy && target && !CanUseWithBusyHands(target) &&
+                    !(findWorker && itemInventory && IsInventoryPickup(target)) ? null : target;
             }
             return null;
         }
@@ -470,9 +476,49 @@ namespace Cardboard
                 ((production && production.HasRepairBlank) || (objectCarry && objectCarry.HoldingStapler)) ||
             target.action==FactoryAction.Kitchen && target.TryGetComponent(out FactoryKitchenControl control) && control.AcceptsHeld;
 
+        bool IsInventoryPickup(FactoryInteractable target) => target.action switch
+        {
+            FactoryAction.Instruction => instruction && instruction.physical && !instruction.Held,
+            FactoryAction.PhysicsProp => target.GetComponentInParent<FactoryPhysicsProp>() is { Packed: false } &&
+                !(kitchen && target.TryGetComponent(out FactoryKitchenFood food) && kitchen.CanResumePeeling(food)),
+            FactoryAction.WaterTool or FactoryAction.GearLauncher or FactoryAction.TackMine => true,
+            FactoryAction.Lunch => target.TryGetComponent(out FactoryLunchControl meal) && !meal.serve &&
+                meal.lunch && meal.lunch.State == LunchState.Ready,
+            FactoryAction.Station => target.TryGetComponent(out FactoryStationControl stationControl) &&
+                stationControl.part == StationPart.Output && stationControl.station && stationControl.station.OutputReady,
+            FactoryAction.Bench => target.TryGetComponent(out WorkbenchControl benchControl) &&
+                benchControl.part == WorkbenchPart.Output && benchControl.machine && benchControl.machine.Finished &&
+                !benchControl.machine.Clamped && !benchControl.machine.GuardClosed,
+            FactoryAction.Production => production && production.IsPickupTarget(target),
+            FactoryAction.Kitchen => target.TryGetComponent(out FactoryKitchenControl control) && control.IsPickup,
+            _ => false
+        };
+
+        bool PickUp(FactoryInteractable target) => target.action switch
+        {
+            FactoryAction.Instruction => instruction && instruction.Take(),
+            FactoryAction.PhysicsProp => target.GetComponentInParent<FactoryPhysicsProp>() is { } prop && prop.Take(this),
+            FactoryAction.WaterTool => objectCarry && target.TryGetComponent(out FactoryWaterTool water) && objectCarry.TakeWaterTool(water),
+            FactoryAction.GearLauncher => objectCarry && target.TryGetComponent(out FactoryGearLauncher launcher) && objectCarry.TakeLauncher(launcher),
+            FactoryAction.TackMine => !MultiplayerPrototype && tackYard && target.TryGetComponent(out FactoryTackMine mine) && tackYard.Take(mine),
+            FactoryAction.Lunch => target.TryGetComponent(out FactoryLunchControl meal) && meal.Use(),
+            FactoryAction.Station => target.TryGetComponent(out FactoryStationControl stationControl) && stationControl.Use(),
+            FactoryAction.Bench => target.TryGetComponent(out WorkbenchControl benchControl) && benchControl.machine &&
+                benchControl.machine.Operate(benchControl.part),
+            FactoryAction.Production => production && production.Use(target, CardboardRunner.Player),
+            FactoryAction.Kitchen => target.TryGetComponent(out FactoryKitchenControl control) && control.PickUp(),
+            _ => false
+        };
+
         public void Interact()
         {
             if(Ended || RatActionActive || (craneJob && craneJob.HoldsPlayer))return;
+            if (!MultiplayerPrototype && itemInventory && Focus && !(lunch && lunch.NearDestination) && IsInventoryPickup(Focus))
+            {
+                var pickup = Focus;
+                if (itemInventory.TryPickUp(() => PickUp(pickup))) Focus = null;
+                return;
+            }
             if (!MultiplayerPrototype && objectCarry && objectCarry.HeldWaterTool && objectCarry.HeldWaterTool.CanRefill)
             {
                 objectCarry.HeldWaterTool.Refill();
@@ -499,10 +545,10 @@ namespace Cardboard
                 case FactoryAction.Door:
                     var door=Focus.GetComponentInParent<FactoryDoor>();if(door)door.Toggle();break;
                 case FactoryAction.Instruction:
-                    if(instruction) instruction.Take();break;
+                    PickUp(Focus);break;
                 case FactoryAction.PhysicsProp:
                     if(kitchen && Focus.TryGetComponent(out FactoryKitchenFood food) && kitchen.ResumePeeling(food))break;
-                    var prop=Focus.GetComponentInParent<FactoryPhysicsProp>();if(prop)prop.Take(this);break;
+                    PickUp(Focus);break;
                 case FactoryAction.Gear:
                     if(HasPart && Focus.gear.broken) TryInstall(Focus.gear);else ReadBlueprint(Focus.gear);break;
                 case FactoryAction.Blueprint: ReadBlueprint(Focus.gear);break;
@@ -540,15 +586,9 @@ namespace Cardboard
                     if (production && production.Use(Focus, CardboardRunner.Player)) Focus = null;
                     break;
                 case FactoryAction.WaterTool:
-                    if (objectCarry && Focus.TryGetComponent(out FactoryWaterTool waterTool) && objectCarry.TakeWaterTool(waterTool))
-                        Focus = null;
-                    break;
                 case FactoryAction.GearLauncher:
-                    if (objectCarry && Focus.TryGetComponent(out FactoryGearLauncher gearTool) && objectCarry.TakeLauncher(gearTool))
-                        Focus = null;
-                    break;
                 case FactoryAction.TackMine:
-                    if (!MultiplayerPrototype && tackYard && Focus.TryGetComponent(out FactoryTackMine mine) && tackYard.Take(mine)) Focus = null;
+                    if (PickUp(Focus)) Focus = null;
                     break;
             }
         }

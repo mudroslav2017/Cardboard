@@ -384,6 +384,23 @@ namespace Cardboard
             }
         }
 
+        internal bool IsPickup(KitchenAction action, int slot) => ToolsActive && !AcceptsHeld(action) && (action switch
+        {
+            KitchenAction.Rat => RatStock > 0 && (!game.ratHunt || !game.ratHunt.Pouring && !game.ratHunt.CanDeliver),
+            KitchenAction.Potato => true,
+            KitchenAction.Knife => kitchenKnife.isActiveAndEnabled,
+            KitchenAction.Board => board.isActiveAndEnabled,
+            KitchenAction.Pan => pan.isActiveAndEnabled,
+            KitchenAction.Spatula => spatula.isActiveAndEnabled,
+            KitchenAction.Pot => stockpot.isActiveAndEnabled,
+            KitchenAction.Serve => ladle.isActiveAndEnabled && (Portions > 0 || Service.HasScoop),
+            KitchenAction.Bowl => Service.CanTakeBowl(slot),
+            _ => false
+        });
+
+        internal bool PickUp(KitchenAction action, int slot) =>
+            action == KitchenAction.Rat ? ToolsActive && TakeIngredient(true) : Use(action, slot);
+
         public bool Use(KitchenAction action, int slot = 0)
         {
             if (!Active || game.HasPart || game.HandsBusy && !AcceptsHeld(action)) return false;

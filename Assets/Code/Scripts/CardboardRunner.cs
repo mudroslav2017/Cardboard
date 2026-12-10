@@ -113,20 +113,19 @@ namespace Cardboard
                 var keyboard=Keyboard.current;
                 if (keyboard!=null)
                 {
-                    bool handsBusy = factory && (factory.MultiplayerPrototype ? factory.CoopLocalHands : factory.HandsBusy);
+                    bool coopHandsBusy = factory && factory.MultiplayerPrototype && factory.CoopLocalHands;
                     Vector2 input=new Vector2((keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed?1:0)-(keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed?1:0),
                         (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed?1:0)-(keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed?1:0));
                     Vector3 forward=Quaternion.Euler(0,Camera.main?Camera.main.transform.eulerAngles.y:180,0)*Vector3.forward;
                     Vector3 right=Vector3.Cross(Vector3.up,forward);
                     bool sprint = keyboard.leftShiftKey.isPressed;
-                    bool carrySprint = sprint && factory && !factory.MultiplayerPrototype && !factory.Pretending;
+                    bool carrySprint = sprint && solo && !factory.Pretending;
                     if (carrySprint) traySpeed = 6f;
                     float moveSpeed = carrySprint ? 6f : carryingTray ? traySpeed :
-                        handsBusy ? 1.8f : factory && factory.Pretending ? 1.35f : sprint ? 6f : 3.2f;
+                        coopHandsBusy ? 1.8f : factory && factory.Pretending ? 1.35f : sprint ? 6f : 3.2f;
                     if (wet) moveSpeed *= Mathf.Lerp(1f, .22f, SoakedFold);
                     wish=(forward*input.y+right*input.x).normalized*moveSpeed;
-                    if (keyboard.spaceKey.wasPressedThisFrame && jumpHeight<=.001f &&
-                        (!handsBusy || solo) && !wet)
+                    if (keyboard.spaceKey.wasPressedThisFrame && jumpHeight<=.001f && !coopHandsBusy && !wet)
                     {
                         if (!InSewer && !hallPhysics) jumpVelocity = 5.5f;
                         else if (characterController && characterController.enabled && characterController.isGrounded)

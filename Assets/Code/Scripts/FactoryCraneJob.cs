@@ -12,7 +12,7 @@ namespace Cardboard
         [Header("Ladder, roof and cab")]
         [SerializeField] Transform ladderBottom, ladderTop, ladderExit, catwalkLanding;
         [SerializeField] Transform hatchBottom, hatchTop, cabinLanding, roofLanding, driverStand;
-        [SerializeField] TextMesh boardStatus, boardCount;
+        [SerializeField] TextMesh boardStatus, boardCount, slewHint, exitHint;
 
         [Header("Rail crane")]
         [SerializeField] Transform chassis, slew, minimumRail, maximumRail, tip;
@@ -123,6 +123,8 @@ namespace Cardboard
 
         public void ResetJob()
         {
+            if (slewHint) slewHint.text = game.MultiplayerPrototype ? "Q/E  SLEW" : "Q/F  SLEW";
+            if (exitHint) exitHint.text = game.MultiplayerPrototype ? "R  RESET / TAB  EXIT" : "R  RESET / E  EXIT";
             ResetStaffedDefectProgress();
             if (!IsAvailable) return;
             foreach (var line in staffedLines) line.ResetLine();
@@ -342,7 +344,7 @@ namespace Cardboard
                 Climb(forward * 2.5f * dt);
                 return;
             }
-            if (keyboard.tabKey.wasPressedThisFrame)
+            if (!waitForInteractRelease && keyboard.eKey.wasPressedThisFrame)
             {
                 LeaveControls();
                 return;
@@ -350,7 +352,7 @@ namespace Cardboard
 
             if (!keyboard.eKey.isPressed) waitForInteractRelease = false;
             railInput = Axis(keyboard.aKey.isPressed, keyboard.dKey.isPressed);
-            slewInput = Axis(keyboard.qKey.isPressed, keyboard.eKey.isPressed && !waitForInteractRelease);
+            slewInput = Axis(keyboard.qKey.isPressed, keyboard.fKey.isPressed);
             hoistInput = mouse != null ? Axis(mouse.leftButton.isPressed, mouse.rightButton.isPressed) : 0f;
             precision = keyboard.leftShiftKey.isPressed ? .3f : 1f;
             releaseLoad |= keyboard.spaceKey.wasPressedThisFrame;

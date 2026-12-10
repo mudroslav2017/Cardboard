@@ -9,7 +9,8 @@ namespace Cardboard
     public sealed class FactoryItemInventory : MonoBehaviour
     {
         const int Capacity = 5;
-        const float TransitionSeconds = .54f;
+        const float TransitionSeconds = .80f;
+        const float MarkerSlideSeconds = .48f;
         [SerializeField] FactoryInventorySlot view;
         [SerializeField] Transform row;
         [SerializeField] Transform[] slots;
@@ -50,14 +51,20 @@ namespace Cardboard
             if (!game || game.MultiplayerPrototype) return;
             SyncEquippedItem(game);
             RefreshSewerKit(game);
-            var keyboard = Keyboard.current;
-            if (keyboard == null || !keyboard.anyKey.wasPressedThisFrame || !view.Visible || hideProgress > 0f ||
+            if (!view.Visible ||
                 game.CaptureActive || game.RatActionActive || CardboardMarker.DrawingMode || HideDuringActivity(game)) return;
-            if (keyboard.digit1Key.wasPressedThisFrame) Select(0);
-            else if (keyboard.digit2Key.wasPressedThisFrame) Select(1);
-            else if (keyboard.digit3Key.wasPressedThisFrame) Select(2);
-            else if (keyboard.digit4Key.wasPressedThisFrame) Select(3);
-            else if (keyboard.digit5Key.wasPressedThisFrame) Select(4);
+            var keyboard = Keyboard.current;
+            if (keyboard?.digit1Key.wasPressedThisFrame == true) Select(0);
+            else if (keyboard?.digit2Key.wasPressedThisFrame == true) Select(1);
+            else if (keyboard?.digit3Key.wasPressedThisFrame == true) Select(2);
+            else if (keyboard?.digit4Key.wasPressedThisFrame == true) Select(3);
+            else if (keyboard?.digit5Key.wasPressedThisFrame == true) Select(4);
+            else if (Mouse.current is { } mouse && !(game.kitchen && game.kitchen.KnifeHeld))
+            {
+                float scroll = mouse.scroll.ReadValue().y;
+                if (scroll < -.01f) Select((selected + 1) % Capacity);
+                else if (scroll > .01f) Select(selected <= 0 ? Capacity - 1 : selected - 1);
+            }
         }
 
         internal void Select(int slot)
@@ -71,7 +78,38 @@ namespace Cardboard
             int previousSlot = equippedSlot;
             StowEquipped(game, lens);
             selected = slot;
-            if (slot == previousSlot || sewerKit && slot == 0 || !items[slot].Available) return;
+            if (slot != previousSlot) EquipSlot(game, lens, slot);
+        }
+
+        internal bool TryPickUp(Func<bool> pickUp)
+        {
+            var game = view.game;
+            var lens = game.ActionLens;
+            if (!lens || game.PlayerBlocked || game.CaptureActive) return false;
+            SyncEquippedItem(game);
+            RefreshSewerKit(game);
+            if (FindPickupSlot() < 0)
+            {
+                game.Toast("INVENTORY IS FULL.", 1.5f);
+                return false;
+            }
+
+            int previousSlot = equippedSlot;
+            if (previousSlot < 0 && (equipped || game.HandsBusy)) return false;
+            StowEquipped(game, lens);
+            if (!pickUp())
+            {
+                if (previousSlot >= 0) EquipSlot(game, lens, previousSlot);
+                return false;
+            }
+
+            SyncEquippedItem(game);
+            return true;
+        }
+
+        void EquipSlot(CardboardFactoryGame game, Transform lens, int slot)
+        {
+            if (sewerKit && slot == 0 || !items[slot].Available) return;
 
             var incoming = items[slot];
             if (!incoming.Object.IsChildOf(lens))
@@ -134,7 +172,7 @@ namespace Cardboard
             if (previews[0]) previews[0].gameObject.SetActive(!sewerKit);
         }
 
-        static Transform HeldObject(CardboardFactoryGame game)
+        internal static Transform HeldObject(CardboardFactoryGame game)
         {
             if (game.HeldGear) return game.HeldGear;
             var carry = game.objectCarry;
@@ -170,15 +208,20 @@ namespace Cardboard
             }
             if (!held || equippedSlot >= 0) return;
 
-            int first = sewerKit ? 1 : 0;
-            int slot = selected >= first && !items[selected].Available ? selected :
-                Array.FindIndex(items, first, item => !item.Available);
+            int slot = FindPickupSlot();
             if (slot < 0) return;
             var item = DescribeHeldItem(game);
             if (!item.Available) return;
             items[slot] = item;
             equippedSlot = selected = slot;
             RefreshHeldPreview();
+        }
+
+        int FindPickupSlot()
+        {
+            int first = sewerKit ? 1 : 0;
+            return selected >= first && !items[selected].Available ? selected :
+                Array.FindIndex(items, first, item => !item.Available);
         }
 
         internal void RefreshHeldPreview()
@@ -236,13 +279,13 @@ namespace Cardboard
             float halfHeight = depth * Mathf.Tan(view.overlay.fieldOfView * Mathf.Deg2Rad * .5f);
             float halfWidth = halfHeight * view.lens.aspect;
             float size = Mathf.Min(halfHeight * .245f, halfWidth / 4.65f) * .75f;
-            markerSlide = Mathf.MoveTowards(markerSlide, CardboardMarker.DrawingMode ? 1f : 0f, Time.unscaledDeltaTime / .32f);
-            float markerShift = halfWidth * .25f * (1f - BackRemainder(markerSlide));
-            float gather = Mathf.InverseLerp(0f, .52f, hideProgress);
-            float flight = Mathf.InverseLerp(.52f, 1f, hideProgress);
+            markerSlide = Mathf.MoveTowards(markerSlide, CardboardMarker.DrawingMode ? 1f : 0f, Time.unscaledDeltaTime / MarkerSlideSeconds);
+            float markerShift = halfWidth * .25f * (1f - BackRemainder(Mathf.SmoothStep(0f, 1f, markerSlide)));
+            float gather = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, .52f, hideProgress));
+            float flight = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.52f, 1f, hideProgress));
             float spread = BackRemainder(gather);
-            float anticipation = Mathf.Sin(Mathf.PI * Mathf.Clamp01(flight / .42f)) * size * .43f;
-            float drop = halfHeight * .83f * flight * flight * flight;
+            float anticipation = Mathf.Sin(Mathf.PI * Mathf.SmoothStep(0f, 1f, flight / .42f)) * size * .34f;
+            float drop = halfHeight * .83f * flight * flight;
             row.localPosition = new Vector3(-markerShift, -halfHeight + size * .82f + halfHeight * .038f + anticipation - drop, depth)
                 + view.InertialOffset;
             row.localRotation = Quaternion.Euler(20f + view.InertialTilt.x, view.InertialTilt.y, view.InertialTilt.z);
@@ -251,7 +294,7 @@ namespace Cardboard
                 2f / Mathf.Max(1, view.lens.pixelHeight), 0, 0));
             for (int i = 0; i < slots.Length; i++)
             {
-                emphasis[i] = Mathf.Lerp(emphasis[i], i == selected ? 1f : 0f, 1f - Mathf.Exp(-14f * Time.unscaledDeltaTime));
+                emphasis[i] = Mathf.Lerp(emphasis[i], i == selected ? 1f : 0f, 1f - Mathf.Exp(-10f * Time.unscaledDeltaTime));
                 float index = i - 2f;
                 slots[i].localPosition = new Vector3(index * size * 1.70f * spread, emphasis[i] * size * .14f * (1f - gather),
                     Mathf.Abs(index) * size * .21f * gather);
@@ -264,7 +307,7 @@ namespace Cardboard
         static float BackRemainder(float progress)
         {
             float back = progress - 1f;
-            return -back * back * (2.05f * back + 1.05f);
+            return -back * back * (1.72f * back + .72f);
         }
 
         void ClearPreview(int index)

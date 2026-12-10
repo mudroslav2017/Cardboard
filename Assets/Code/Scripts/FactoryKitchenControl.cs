@@ -11,6 +11,8 @@ namespace Cardboard
         public int slot;
         public string Prompt => kitchen.Prompt(action, slot);
         public bool AcceptsHeld => kitchen.AcceptsHeld(action);
+        internal bool IsPickup => kitchen.IsPickup(action, slot);
+        internal bool PickUp() => kitchen.PickUp(action, slot);
         public bool Use() => kitchen.Use(action, slot);
     }
 }

@@ -26,12 +26,14 @@ namespace Cardboard
         const float SideClearance = .68f;
 
         CardboardRunner driver;
+        bool waitForInteractRelease;
         Rigidbody carriageBody;
         ConfigurableJoint liftJoint;
         float forkTarget;
         Vector2 driveInput;
         float frontAxle, rearAxle;
-        float hoistInput, steering, wheelAngle;
+        float hoistInput, steering;
+        float[] wheelAngles;
 
         internal bool Driving => driver;
 
@@ -48,6 +50,7 @@ namespace Cardboard
             body.solverIterations = 16;
             body.solverVelocityIterations = 8;
 
+            wheelAngles = new float[wheelDrums.Length];
             foreach (var wheel in wheelDrums)
             {
                 float axle = transform.InverseTransformPoint(wheel.position).z;
@@ -98,7 +101,9 @@ namespace Cardboard
             carriageBody.mass = 32f;
             carriageBody.useGravity = true;
             carriageBody.interpolation = RigidbodyInterpolation.Interpolate;
-            carriageBody.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            carriageBody.collisionDetectionMode = carriage.GetComponentInChildren<MeshCollider>()
+                ? CollisionDetectionMode.ContinuousSpeculative
+                : CollisionDetectionMode.ContinuousDynamic;
             carriageBody.solverIterations = 18;
             carriageBody.solverVelocityIterations = 8;
 
@@ -119,7 +124,7 @@ namespace Cardboard
 
         internal bool TryGetDriverView(Transform player, out Vector3 position, out float yaw)
         {
-            position = seat.TransformPoint(new Vector3(0f, 1.75f, .18f));
+            position = seat.TransformPoint(new Vector3(0f, 1.75f, .38f));
             yaw = transform.eulerAngles.y;
             return driver && driver.transform == player;
         }
@@ -128,6 +133,7 @@ namespace Cardboard
         {
             if (!player || driver) return false;
             driver = player;
+            waitForInteractRelease = true;
             driver.PlaceAtWorkAnchor(seat.position, false);
             var view = player == CardboardRunner.Player && Camera.main ? Camera.main.GetComponent<CardboardCamera>() : null;
             if (view)
@@ -166,8 +172,9 @@ namespace Cardboard
             carriageBody.angularVelocity = Vector3.zero;
             hoistInput = 0f;
             forkTarget = LowestFork;
-            steering = wheelAngle = 0f;
-            PoseWheels();
+            steering = 0f;
+            System.Array.Clear(wheelAngles, 0, wheelAngles.Length);
+            PoseWheels(0f);
         }
 
         void Update()
@@ -185,7 +192,9 @@ namespace Cardboard
 
         void ReadControls(Keyboard keyboard, Mouse mouse)
         {
-            Control(keyboard.tabKey.wasPressedThisFrame,
+            bool dismount = !waitForInteractRelease && keyboard.eKey.wasPressedThisFrame;
+            if (!keyboard.eKey.isPressed) waitForInteractRelease = false;
+            Control(dismount,
                 Axis(keyboard.aKey.isPressed, keyboard.dKey.isPressed), Axis(keyboard.sKey.isPressed, keyboard.wKey.isPressed),
                 mouse == null ? 0f : Axis(mouse.leftButton.isPressed, mouse.rightButton.isPressed));
         }
@@ -229,8 +238,7 @@ namespace Cardboard
             Vector3 forward = body.rotation * Vector3.forward;
             float speed = Vector3.Dot(body.linearVelocity, forward);
             if (Driving || !body.IsSleeping()) ApplyTraction(forward, speed);
-            wheelAngle = Mathf.Repeat(wheelAngle + speed * dt / wheelRadius * Mathf.Rad2Deg, 360f);
-            PoseWheels();
+            PoseWheels(dt);
             DriveLift(dt);
             if (driver) driver.transform.position = body.position + body.rotation * seat.localPosition;
         }
@@ -288,10 +296,24 @@ namespace Cardboard
             body.AddForce(-axis * force);
         }
 
-        void PoseWheels()
+        void PoseWheels(float dt)
         {
-            foreach (var pivot in frontSteering) pivot.localRotation = Quaternion.Euler(0f, steering, 0f);
-            foreach (var wheel in wheelDrums) wheel.localRotation = Quaternion.Euler(wheelAngle, 0f, 0f);
+            float wheelbase = frontAxle - rearAxle;
+            float turn = Mathf.Tan(steering * Mathf.Deg2Rad);
+            foreach (var pivot in frontSteering)
+            {
+                float yaw = Mathf.Atan2(wheelbase * turn, wheelbase - pivot.localPosition.x * turn) * Mathf.Rad2Deg;
+                pivot.localRotation = Quaternion.Euler(0f, yaw, 0f);
+            }
+            for (int i = 0; i < wheelDrums.Length; i++)
+            {
+                var wheel = wheelDrums[i];
+                Vector3 hub = body.position + body.rotation * wheel.parent.localPosition;
+                Vector3 forward = body.rotation * wheel.parent.localRotation * Vector3.forward;
+                float speed = Vector3.Dot(body.GetPointVelocity(hub), forward);
+                wheelAngles[i] = Mathf.Repeat(wheelAngles[i] + speed * dt / wheelRadius * Mathf.Rad2Deg, 360f);
+                wheel.localRotation = Quaternion.Euler(wheelAngles[i], 0f, 0f);
+            }
         }
     }
 }

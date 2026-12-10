@@ -25,12 +25,15 @@ namespace Cardboard
         bool followingForklift;
         Vector3 previousPosition;
         CardboardRunner controller;
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        static void ConfigureFrameRate()
+        {
+            QualitySettings.vSyncCount = 0;
+            Application.targetFrameRate = 240;
+        }
+
         void Start()
         {
-            #if UNITY_WEBGL && !UNITY_EDITOR
-            // Let requestAnimationFrame follow the display refresh rate (including 120/144 Hz).
-            Application.targetFrameRate=-1;QualitySettings.vSyncCount=0;
-#endif
             yaw=transform.eulerAngles.y;pitch=Mathf.DeltaAngle(0,transform.eulerAngles.x);
             if(player){controller=player.GetComponent<CardboardRunner>();previousPosition=player.position;}
             var lens=GetComponent<Camera>();lens.orthographic=false;lens.fieldOfView=GameplayFov;lens.nearClipPlane=.05f;

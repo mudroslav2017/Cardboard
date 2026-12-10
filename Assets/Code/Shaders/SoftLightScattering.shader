@@ -4,6 +4,8 @@ Shader "Cardboard/SoftLightScattering"
     {
         [HDR] _ScatterColor ("Warm scattered light", Color) = (1.1,.86,.56,1)
         _Density ("Subtle scattering density", Range(0,.1)) = .026
+        _SourceRadius ("Beam source radius", Range(.035,.48)) = .035
+        _SourceFade ("Fade near the light source", Range(.01,.1)) = .07
         [HideInInspector] _Cull ("Cull", Float) = 0
         [HideInInspector] _Smoothness ("Smoothness", Float) = 0
     }
@@ -21,7 +23,7 @@ Shader "Cardboard/SoftLightScattering"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
             CBUFFER_START(UnityPerMaterial)
-                half4 _ScatterColor;float _Density;float _Cull;float _Smoothness;
+                half4 _ScatterColor;float _Density;float _SourceRadius;float _SourceFade;float _Cull;float _Smoothness;
             CBUFFER_END
             struct Attributes {float4 positionOS:POSITION;};
             struct Varyings {float4 positionCS:SV_POSITION;float3 world:TEXCOORD0;};
@@ -48,16 +50,17 @@ Shader "Cardboard/SoftLightScattering"
                 #endif
                 float3 surface=ComputeWorldSpacePosition(uv,depth,UNITY_MATRIX_I_VP);
                 leave=min(leave,distance(surface,_WorldSpaceCameraPos));
-                float stepLength=max(0,leave-entry)/12;
+                if (leave<=entry) return 0;
+                float stepLength=(leave-entry)/12;
                 float jitter=frac(dot(i.positionCS.xy,float2(.06711056,.00583715))*52.9829189);
                 float integral=0;
                 [unroll] for(int sampleIndex=0;sampleIndex<12;sampleIndex++)
                 {
                     float3 p=origin+direction*(entry+(sampleIndex+jitter)*stepLength);
                     float down=saturate(.5-p.y);
-                    float radius=lerp(.035,.5,down);
+                    float radius=lerp(_SourceRadius,.5,down);
                     float radial=length(p.xz)/radius;
-                    float density=smoothstep(1,.45,radial)*smoothstep(0,.07,down)*(1-smoothstep(.78,1,down));
+                    float density=(1-smoothstep(.45,1,radial))*smoothstep(0,_SourceFade,down)*(1-smoothstep(.97,1,down));
                     integral+=density*stepLength;
                 }
                 half amount=1-exp(-integral*_Density);

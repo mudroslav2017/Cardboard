@@ -130,6 +130,11 @@ namespace Cardboard
             if (Carrying) Drop(null, false);
         }
 
+        internal bool IsPickupTarget(FactoryInteractable target) =>
+            target == stock && work == Work.Empty ||
+            work == Work.Loose && piece && (target.gameObject == piece.gameObject || target == exit && AtOutfeed(piece.Body.position)) ||
+            target == latheMount && work == Work.LatheDone || target == drillMount && work == Work.DrillDone;
+
         internal bool Use(FactoryInteractable target, CardboardRunner player)
         {
             if (repairDrag || !player || !game || !crane || (!game.MultiplayerPrototype && game.PlayerBlocked) ||

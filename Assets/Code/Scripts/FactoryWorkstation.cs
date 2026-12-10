@@ -52,6 +52,7 @@ namespace Cardboard
         public bool PressureReady => Pressure >= .999f;
         public bool CanCut => !LeverAnimating && (Stage == StationStage.Loaded || Stage == StationStage.Cutting) && PressClosed && pressBlend >= .99f && GuardClosed && GuardBlend >= .99f && PressureReady;
         public bool CanPump => !LeverAnimating && (Stage == StationStage.Loaded || Stage == StationStage.Cutting) && PressClosed && pressBlend >= .99f && GuardClosed && GuardBlend >= .99f;
+        internal bool OutputReady => Stage == StationStage.Cut && !PressClosed && pressBlend <= .01f && !GuardClosed && GuardBlend <= .01f;
         CardboardFactoryGame Game => CardboardFactoryGame.Instance;
         Vector3 pressHome, pumpHome, wheelAxis;
         Quaternion feedHome, pressLeverHome, selectorHome, wheelHome;
@@ -336,7 +337,7 @@ namespace Cardboard
                 case StationPart.Wheel:
                     return !hasPart;
                 case StationPart.Output:
-                    return Stage==StationStage.Cut && !PressClosed && pressBlend<=.01f && !GuardClosed && GuardBlend<=.01f && !hasPart;
+                    return OutputReady && !hasPart;
                 case StationPart.Bath:
                     return number>=1 && number<=baths.Length && Stage==StationStage.Empty && hasPart &&
                         recipe.finish==0 && !(player == null ? Game.DippingPart : player.Hand.Dipping);
@@ -372,7 +373,7 @@ namespace Cardboard
                     { autoTurnRemaining = 60; accepted = true; }
                     break;
                 case StationPart.Output:
-                    if (Stage == StationStage.Cut && !PressClosed && pressBlend <= .01f && !GuardClosed && GuardBlend <= .01f && !hasPart)
+                    if (OutputReady && !hasPart)
                     {
                         var partRecipe = FactoryRecipe.ForType(CutType, false);
                         if (player == null) Game.ReceiveWorkbenchPart(partRecipe, cutPart);

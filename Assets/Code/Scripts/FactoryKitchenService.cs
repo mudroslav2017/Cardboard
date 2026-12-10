@@ -518,6 +518,8 @@ namespace Cardboard
                 : OwnsBowl(held) ? "E - SET BOWL ON TRAY" : $"SET A FILLED BOWL HERE  /  {Plated}/{places.Length}";
         }
 
+        internal bool CanTakeBowl(int i) => Filled == places.Length && !places[i].onTray && places[i].bowl.isActiveAndEnabled;
+
         internal bool TakeBowl(int i)
         {
             var place = places[i];

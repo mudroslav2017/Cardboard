@@ -26,9 +26,11 @@ Material:
     m_Ints: []
     m_Floats:
     - _Cull: 0
-    - _Density: 0.038
+    - _Density: 0.04
     - _Smoothness: 0
+    - _SourceFade: 0.022
+    - _SourceRadius: 0.18
     m_Colors:
-    - _ScatterColor: {r: 0.778, g: 0.806, b: 0.886, a: 1}
+    - _ScatterColor: {r: 1.05, g: 0.98, b: 0.84, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

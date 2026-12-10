@@ -26,7 +26,20 @@ namespace Cardboard.Editor
         static readonly string[] FaceStates = {"Normal","Suspicious","Angry"};
         const string SourceRoot = "Assets/Game_Assets/Cardboard/Humans/";
 
-        static Quaternion Facing => Quaternion.Euler(0,180,0);
+        static Quaternion Facing(int variant)
+        {
+            string name = ImportedCardboardCharacters.NameForVariant(variant);
+            return name == "human1" || name == "human3" ? Quaternion.identity : Quaternion.Euler(0,180,0);
+        }
+
+        static string TexturePath(int variant)
+        {
+            string path = SourceRoot + Textures[variant];
+            if (AssetDatabase.LoadAssetAtPath<Texture2D>(path)) return path;
+            string name = ImportedCardboardCharacters.NameForVariant(variant);
+            var material = AssetDatabase.LoadAssetAtPath<Material>(SourceRoot + name + "/Texture/" + name + ".mat");
+            return material && material.mainTexture ? AssetDatabase.GetAssetPath(material.mainTexture) : path;
+        }
 
         public static void Prepare()
         {
@@ -37,7 +50,7 @@ namespace Cardboard.Editor
                 string modelPath=SourceRoot+Sources[index];var importer=AssetImporter.GetAtPath(modelPath) as ModelImporter;
                 if(!importer)throw new InvalidOperationException("Missing character model: "+modelPath);
                 if(!importer.isReadable){importer.isReadable=true;importer.SaveAndReimport();}
-                string texturePath=SourceRoot+Textures[index];
+                string texturePath=TexturePath(index);
                 bool hasExpressionTextures=texturePath.EndsWith("_Normal.png", StringComparison.Ordinal);
                 var materials=new Material[hasExpressionTextures ? FaceStates.Length : 1];
                 for(int state=0;state<materials.Length;state++)
@@ -65,7 +78,7 @@ namespace Cardboard.Editor
                     Mesh mesh=CanonicalMesh(filters[0]);mesh.name=name+" • original UV";
                     string meshPath=Root+"/"+name+".asset";var existing=AssetDatabase.LoadAssetAtPath<Mesh>(meshPath);
                     if(existing){EditorUtility.CopySerialized(mesh,existing);UnityEngine.Object.DestroyImmediate(mesh);mesh=existing;}else AssetDatabase.CreateAsset(mesh,meshPath);
-                    var root=new GameObject(name);root.transform.localRotation=Facing;
+                    var root=new GameObject(name);root.transform.localRotation=Facing(index);
                     try
                     {
                         root.AddComponent<MeshFilter>().sharedMesh=mesh;var renderer=root.AddComponent<MeshRenderer>();renderer.sharedMaterial=materials[0];CardboardSurface.Configure(renderer);
@@ -168,8 +181,8 @@ namespace Cardboard.Editor
                 var material=mesh.GetComponent<MeshRenderer>().sharedMaterial;
                 int variant=runner.personality%ImportedCardboardCharacters.VariantCount;
                 string name=ImportedCardboardCharacters.NameForVariant(variant);
-                check(mesh.sharedMesh==AssetDatabase.LoadAssetAtPath<Mesh>(Root+"/"+name+".asset") && Quaternion.Angle(mesh.transform.localRotation,Facing)<.1f,"Imported character and forward orientation assigned to "+runner.name);
-                check(material.GetTexture("_BaseMap")==AssetDatabase.LoadAssetAtPath<Texture2D>(SourceRoot+Textures[variant]) && material.color==Color.white && material.GetFloat("_Smoothness")==0 && material.GetFloat("_Metallic")==0,"Original base color and maximum roughness: "+mesh.name);
+                check(mesh.sharedMesh==AssetDatabase.LoadAssetAtPath<Mesh>(Root+"/"+name+".asset") && Quaternion.Angle(mesh.transform.localRotation,Facing(variant))<.1f,"Imported character and forward orientation assigned to "+runner.name);
+                check(material.GetTexture("_BaseMap")==AssetDatabase.LoadAssetAtPath<Texture2D>(TexturePath(variant)) && material.color==Color.white && material.GetFloat("_Smoothness")==0 && material.GetFloat("_Metallic")==0,"Original base color and maximum roughness: "+mesh.name);
                 check(material.GetFloat("_Cull")==0 && material.doubleSidedGI,"Both polygon sides are visible: "+mesh.name);
             }
             for(int variant=0;variant<ImportedCardboardCharacters.VariantCount;variant++)

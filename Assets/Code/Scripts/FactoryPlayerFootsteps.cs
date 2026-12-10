@@ -18,6 +18,12 @@ namespace Cardboard
         {
             Vector3 current=transform.position,delta=current-previous;previous=current;delta.y=0;
             var game=CardboardFactoryGame.Instance;
+            if (game && game.craneJob && (game.MultiplayerPrototype ? game.CoopLocalCrane : game.craneJob.HoldsPlayer))
+            {
+                if (speaker && speaker.isPlaying) speaker.Stop();
+                distance = 0f;
+                return;
+            }
             if(!runner || !runner.isPlayer || !speaker || clips==null || clips.Length==0 ||
                 runner.JumpHeight>.02f || runner.SewerAirborne ||
                 (game && ((game.PlayerBlocked && !(game.ending && game.ending.Running)) || game.CaptureActive)) || delta.sqrMagnitude>1)
