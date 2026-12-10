@@ -137,8 +137,16 @@ namespace Cardboard
             }
             else
             {
-                textures[side]=Instantiate((Texture2D)originals[side].mainTexture);
-                basePixels[side]=textures[side].GetPixels32();pixels[side]=(Color32[])basePixels[side].Clone();
+                var atlas=(Texture2D)originals[side].mainTexture;
+                basePixels[side]=atlas.GetPixels32();
+                pixels[side]=(Color32[])basePixels[side].Clone();
+                // Imported atlases can be compressed. Only the per-character copy needs to accept pixel writes.
+                textures[side]=new Texture2D(atlas.width,atlas.height,TextureFormat.RGBA32,atlas.mipmapCount>1,!atlas.isDataSRGB)
+                {
+                    wrapModeU=atlas.wrapModeU,wrapModeV=atlas.wrapModeV,
+                    filterMode=atlas.filterMode,anisoLevel=atlas.anisoLevel,mipMapBias=atlas.mipMapBias
+                };
+                textures[side].SetPixels32(pixels[side]);
             }
             textures[side].name=name+(side==0?" front":" back")+" • individual marker drawing";
             var materials=display.sharedMaterials;

@@ -9,6 +9,7 @@ namespace Cardboard
         [SerializeField] Rigidbody body;
         [SerializeField] BoxCollider floor;
         [SerializeField] Transform carriage, seat, exit, parking;
+        [SerializeField] Transform steeringWheel;
         [SerializeField] Transform[] frontSteering, wheelDrums;
         [SerializeField, Min(.01f)] float wheelRadius = .34f;
 
@@ -34,6 +35,7 @@ namespace Cardboard
         float frontAxle, rearAxle;
         float hoistInput, steering;
         float[] wheelAngles;
+        Quaternion steeringWheelRest;
 
         internal bool Driving => driver;
 
@@ -50,6 +52,7 @@ namespace Cardboard
             body.solverIterations = 16;
             body.solverVelocityIterations = 8;
 
+            if (steeringWheel) steeringWheelRest = steeringWheel.localRotation;
             wheelAngles = new float[wheelDrums.Length];
             foreach (var wheel in wheelDrums)
             {
@@ -298,6 +301,9 @@ namespace Cardboard
 
         void PoseWheels(float dt)
         {
+            if (steeringWheel && !game.MultiplayerPrototype)
+                steeringWheel.localRotation = steeringWheelRest * Quaternion.AngleAxis(steering * 4.4f, Vector3.up);
+
             float wheelbase = frontAxle - rearAxle;
             float turn = Mathf.Tan(steering * Mathf.Deg2Rad);
             foreach (var pivot in frontSteering)

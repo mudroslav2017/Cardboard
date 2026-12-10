@@ -89,7 +89,7 @@ namespace Cardboard.Editor
             cuttingSurface.GetComponent<Renderer>().enabled = false;
             Sheet(kitchen.board.transform, "Banded chopping surface", "KitchenChoppingSurface", new Vector3(0, -.008f, 0), .74f, .58f, .043f, .044f, wood, trim);
             foreach (float x in new[] { -.354f, .354f })
-                Box(kitchen.board.transform, "Board edge", new Vector3(x, .032f, 0), new Vector3(.025f, .033f, .58f), trim);
+                Box(kitchen.board.transform, "Board edge", new Vector3(x, .029f, 0), new Vector3(.025f, .033f, .58f), trim);
             Box(kitchen.board.transform, "Board grip", new Vector3(0, -.01f, -.355f), new Vector3(.16f, .041f, .17f), trim);
             Button(root, kitchen, KitchenAction.Prep, "Prep dock", new Vector3(-1.23f, .84f, -.565f),
                 new Vector3(.53f, .14f, .058f), enamel);
@@ -493,21 +493,77 @@ namespace Cardboard.Editor
 
         static void Vessel(Transform node, float radius, float height, Material shell, Material baseMaterial)
         {
-            Shape(node, PrimitiveType.Cylinder, "Round base", new Vector3(0, -.007f, 0), new Vector3(radius * 2, .025f, radius * 2), baseMaterial, false);
+            float diameter = (radius + .004f) * 2f;
+            Shape(node, PrimitiveType.Cylinder, "Round base", new Vector3(0, -.007f, 0), new Vector3(diameter, .025f, diameter), baseMaterial, false);
             foreach (float angle in new[] { 0f, 45f })
             {
                 var plate = node.gameObject.AddComponent<BoxCollider>();
                 if (angle == 0f) plate.size = new Vector3(radius * 2f, .045f, radius * 1.42f);
                 else plate.size = new Vector3(radius * 1.42f, .045f, radius * 2f);
             }
+            const float wallThickness = .03f;
+            float panelWidth = 2f * (radius + wallThickness * .5f) * Mathf.Tan(15f * Mathf.Deg2Rad) + .002f;
             for (int i = 0; i < 12; i++)
             {
                 float angle = i * 30f;
                 var direction = Quaternion.Euler(0, angle, 0) * Vector3.forward;
-                var wall = Box(node, "Folded rim", direction * radius + Vector3.up * (height / 2),
-                    new Vector3(radius * .50f, height, .03f), shell);
+                var wall = Node(node, "Folded rim", direction * radius + Vector3.up * (height / 2));
+                wall.gameObject.AddComponent<BoxCollider>().size = new Vector3(panelWidth, height, wallThickness);
                 wall.localRotation = Quaternion.Euler(0, angle, 0);
             }
+            BuildVesselRim(node, radius, height, shell);
+        }
+
+        internal static void BuildVesselRim(Transform vessel, float radius, float height, Material material)
+        {
+            const int sides = 12;
+            const float halfThickness = .015f;
+            var vertices = new List<Vector3>(sides * 16);
+            var triangles = new List<int>(sides * 24);
+            var uv = new List<Vector2>(vertices.Capacity);
+            float halfAngle = Mathf.PI / sides;
+            float outerRadius = (radius + halfThickness) / Mathf.Cos(halfAngle);
+            float innerRadius = (radius - halfThickness) / Mathf.Cos(halfAngle);
+            var top = Vector3.up * height;
+
+            void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d)
+            {
+                int first = vertices.Count;
+                vertices.Add(a); vertices.Add(b); vertices.Add(c); vertices.Add(d);
+                uv.Add(Vector2.zero); uv.Add(Vector2.right); uv.Add(Vector2.one); uv.Add(Vector2.up);
+                triangles.Add(first); triangles.Add(first + 1); triangles.Add(first + 2);
+                triangles.Add(first); triangles.Add(first + 2); triangles.Add(first + 3);
+            }
+
+            Vector3 Corner(int corner)
+            {
+                float angle = (2 * (corner % sides) - 1) * halfAngle;
+                return new Vector3(Mathf.Sin(angle), 0f, Mathf.Cos(angle));
+            }
+
+            for (int i = 0; i < sides; i++)
+            {
+                var start = Corner(i);
+                var end = Corner(i + 1);
+                var outerA = start * outerRadius;
+                var outerB = end * outerRadius;
+                var innerA = start * innerRadius;
+                var innerB = end * innerRadius;
+                Quad(outerA, outerB, outerB + top, outerA + top);
+                Quad(innerB, innerA, innerA + top, innerB + top);
+                Quad(outerA + top, outerB + top, innerB + top, innerA + top);
+                Quad(innerA, innerB, outerB, outerA);
+            }
+
+            var mesh = new Mesh { name = vessel.name + " rim" };
+            mesh.SetVertices(vertices);
+            mesh.SetUVs(0, uv);
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateTangents();
+            var rim = Node(vessel, "Continuous folded rim", Vector3.zero);
+            rim.gameObject.AddComponent<MeshFilter>().sharedMesh = mesh;
+            rim.gameObject.AddComponent<MeshRenderer>().sharedMaterial = material;
         }
 
         static Transform Button(Transform parent, FactoryKitchen kitchen, KitchenAction action, string name,

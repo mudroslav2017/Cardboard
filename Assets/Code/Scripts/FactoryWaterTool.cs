@@ -14,6 +14,7 @@ namespace Cardboard
         [SerializeField] AudioSource motor;
 
         const float PourTime = 1.22f;
+        const float PourSpeed = 8.4f;
         const float JetRange = 4.7f;
         const int WorldMask = Physics.DefaultRaycastLayers & ~((1 << 10) | (1 << 9));
         static AudioClip dryerLoop;
@@ -106,7 +107,7 @@ namespace Cardboard
         {
             Vector3 offset = kind == Kind.Bucket ? new Vector3(.20f, -.34f, .85f) : new Vector3(.26f, -.24f, .70f);
             Quaternion rotation = kind == Kind.Bucket
-                ? lens.rotation * Quaternion.Euler(0f, 0f, Mathf.SmoothStep(0f, 1f, tilt) * 112f)
+                ? lens.rotation * Quaternion.Euler(Mathf.SmoothStep(0f, 1f, tilt) * 104f, 0f, 0f)
                 : lens.rotation;
             Vector3 position = lens.TransformPoint(offset);
             var pose = pickupMotion.Advance(position, rotation, dt);
@@ -186,15 +187,15 @@ namespace Cardboard
 
         void EmitWater()
         {
-            Vector3 direction = (lens.forward + lens.up * .10f).normalized;
-            Vector3 velocity = direction * 5.25f + lens.right * Random.Range(-.57f, .57f);
+            Vector3 direction = (lens.forward + lens.up * .18f).normalized;
+            Vector3 velocity = direction * PourSpeed + lens.right * Random.Range(-.70f, .70f);
             Vector3 position = outlet.position + direction * .035f;
             drops.Add(new WaterDrop { position = position, velocity = velocity, remaining = 1.6f });
             for (int i = 0; i < 4; i++)
             {
                 Emit(spray, position + Random.insideUnitSphere * .052f,
                     velocity + Random.insideUnitSphere * .61f,
-                    Random.Range(.048f, .10f), .48f);
+                    Random.Range(.048f, .10f), .80f);
             }
         }
 

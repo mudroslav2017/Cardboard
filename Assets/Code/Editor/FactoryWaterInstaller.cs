@@ -79,7 +79,7 @@ namespace Cardboard.Editor
             }
             Box("Handle wrap", grip, Vector3.up * .22f, new Vector3(.15f, .044f, .048f), paper);
             var level = Round("Water surface", bucket.transform, new Vector3(0, .327f, 0), new Vector3(.408f, .008f, .408f), liquid);
-            var mouth = Node("Pouring lip", bucket.transform, new Vector3(-.13f, .39f, .20f));
+            var mouth = Node("Pouring lip", bucket.transform, new Vector3(0f, .395f, .222f));
             var stream = Particles("Water stream drops", bucket.transform, effects, new Color(.32f, .72f, .90f, .90f), .98f, true);
             var splash = Particles("Splash droplets", bucket.transform, effects, new Color(.49f, .80f, .96f, .78f), .74f, false);
             SetTool(bucket, FactoryWaterTool.Kind.Bucket, mouth, level, stream, splash, null);

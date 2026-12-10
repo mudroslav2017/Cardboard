@@ -248,7 +248,7 @@ namespace Cardboard.Editor
             foreach (float side in new[] { -1f, 1f })
             {
                 Box(table, name, new Vector3(side * ((width - .046f) * .5f + .012f), y - .045f, 0),
-                    new Vector3(.046f, .114f, depth - .072f), edge, false);
+                    new Vector3(.046f, .114f, depth - .068f), edge, false);
                 Box(table, name, new Vector3(0, y - .045f, side * ((depth - .046f) * .5f + .012f)),
                     new Vector3(width + .024f, .114f, .046f), edge, false);
             }
