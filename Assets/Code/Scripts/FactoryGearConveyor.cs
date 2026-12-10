@@ -7,9 +7,10 @@ namespace Cardboard
         [SerializeField] CardboardFactoryGame game;
         [SerializeField] Transform[] rollers;
         [SerializeField] float feedLength, beltLength, beltDrop;
-        const float SpeedMultiplier = 2f;
+        const float SpeedMultiplier = .5f;
         const float FeedSpeed = 1.35f * SpeedMultiplier;
         const float BeltSpeed = 1.65f * SpeedMultiplier;
+        const float RollerRotationMultiplier = .8f;
         const float Radius = .066f;
         readonly Collider[] contacts = new Collider[96];
 
@@ -41,7 +42,7 @@ namespace Cardboard
         void Update()
         {
             if (!game || game.MultiplayerPrototype) return;
-            float angle = BeltSpeed / Radius * Mathf.Rad2Deg * Time.deltaTime;
+            float angle = BeltSpeed * RollerRotationMultiplier / Radius * Mathf.Rad2Deg * Time.deltaTime;
             foreach (var roller in rollers) roller.Rotate(Vector3.up, angle, Space.Self);
         }
     }
