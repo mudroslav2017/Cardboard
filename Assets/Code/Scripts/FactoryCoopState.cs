@@ -201,7 +201,7 @@ namespace Cardboard
     {
         public int Owner, Relocation;
         public Vector3 OperatorPosition;
-        public bool FixedView;
+        public bool FixedView, DrivingForklift;
         public FactoryCoopPose View;
         public FactoryCoopObjectPose[] Parts;
         public string[] WallDamage;

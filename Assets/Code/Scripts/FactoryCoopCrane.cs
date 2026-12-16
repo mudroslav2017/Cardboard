@@ -8,8 +8,10 @@ namespace Cardboard
         Transform[] craneParts;
         readonly CardboardRunner[] guestRunners = new CardboardRunner[MaximumPlayers];
         int craneOwner;
-        bool localCraneWasActive;
+        bool localCraneWasActive, craneOwnerDrivingForklift;
         Vector3 craneOperatorPosition;
+
+        public bool LocalUsesForklift => LocalUsesCrane && craneOwnerDrivingForklift;
 
         void SetUpCrane(bool host)
         {
@@ -57,6 +59,7 @@ namespace Cardboard
                 runner.transform.SetPositionAndRotation(actor.Position, Quaternion.Euler(0, actor.Look.eulerAngles.y, 0));
             if (!game.craneJob.Use(runner, access)) return;
             craneOwner = role;
+            craneOwnerDrivingForklift = access == CraneAccess.Forklift;
             craneOperatorPosition = runner.transform.position;
         }
 
@@ -78,6 +81,7 @@ namespace Cardboard
             if (!game.craneJob) return;
             var state = world.Crane;
             state.Owner = craneOwner;
+            state.DrivingForklift = craneOwner != 0 && craneOwnerDrivingForklift;
             state.OperatorPosition = craneOperatorPosition;
             state.FixedView = game.craneJob.TryGetHatchView(out var eyes, out var look);
             state.View = new FactoryCoopPose { Position = eyes, Rotation = look };
@@ -99,6 +103,7 @@ namespace Cardboard
                 state.Parts[i].Apply(craneParts[i]);
             game.craneJob.ApplyCoopBoard(state);
             craneOwner = state.Owner;
+            craneOwnerDrivingForklift = state.DrivingForklift;
             var local = CardboardRunner.Player;
             if (LocalUsesCrane)
             {

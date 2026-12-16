@@ -14,6 +14,7 @@ namespace Cardboard.Editor
         const string ScenePath = "Assets/Scenes/FactoryShift.unity";
         const string Source = "Assets/Game_Assets/Cardboard/Stepler/";
         const string ModelPath = Source + "stapler.fbx";
+        const string CraneModelPath = "Assets/Game_Assets/Cardboard/Crane/Crane.fbx";
         const string StaplerMaterial = Source + "Materials/M_Stapler_Base (5) 1.mat";
         const string Generated = "Assets/Game_Assets/Generated/";
         const string StaplerMeshes = Generated + "Imported Stapler Meshes.asset";
@@ -49,6 +50,7 @@ namespace Cardboard.Editor
             foreach (var renderer in root.GetComponentsInChildren<MeshRenderer>(true))
             {
                 if (!renderer.TryGetComponent(out MeshFilter filter) || !filter.sharedMesh) continue;
+                if (AssetDatabase.GetAssetPath(filter.sharedMesh) == CraneModelPath) continue;
                 var slots = renderer.sharedMaterials;
                 for (int i = 0; i < slots.Length; i++) slots[i] = grid;
                 renderer.sharedMaterials = slots;

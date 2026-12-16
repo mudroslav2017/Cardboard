@@ -9,6 +9,8 @@ namespace Cardboard
     public class CardboardFactoryGame : MonoBehaviour
     {
         public static CardboardFactoryGame Instance {get;private set;}
+        int craneAccessKeyFrame = -1;
+        internal bool CraneAccessKeyUsed => craneAccessKeyFrame == Time.frameCount;
         public FactoryGear[] gears;
         public CardboardWorld crowd;
         public FactoryWorkerExpressions expressions;
@@ -230,10 +232,13 @@ namespace Cardboard
             Pretending=keyboard!=null && keyboard.cKey.isPressed && !CardboardMarker.DrawingMode && !PlayerBlocked;
             var worker = UpdateFocus();
             bool usingPaperActions = PaperActions && PaperActions.ReadInput(keyboard, worker);
-            if(keyboard!=null)
+            if(keyboard!=null && !usingPaperActions && !PlayerBlocked && !CardboardMarker.DrawingMode)
             {
-                if(!usingPaperActions && keyboard.eKey.wasPressedThisFrame && !PlayerBlocked && !CardboardMarker.DrawingMode) Interact();
-                // Mouse placement and fixed-strength throws are routed through FactoryObjectCarry.
+                if (Focus && Focus.UsesCraneAccessKey)
+                {
+                    if (!MultiplayerPrototype && keyboard.fKey.wasPressedThisFrame && ConsumeCraneAccessKey()) Interact();
+                }
+                else if (keyboard.eKey.wasPressedThisFrame) Interact();
             }
             if(hunting || CaptureActive) return;
             if(ReadyToLeave && !exitDoor) exitGate.localPosition=Vector3.Lerp(exitGate.localPosition,gateHome+Vector3.right*2.5f,dt*2);
@@ -510,6 +515,13 @@ namespace Cardboard
             FactoryAction.Kitchen => target.TryGetComponent(out FactoryKitchenControl control) && control.PickUp(),
             _ => false
         };
+
+        internal bool ConsumeCraneAccessKey()
+        {
+            if (CraneAccessKeyUsed) return false;
+            craneAccessKeyFrame = Time.frameCount;
+            return true;
+        }
 
         public void Interact()
         {

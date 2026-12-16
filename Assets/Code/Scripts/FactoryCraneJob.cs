@@ -47,7 +47,7 @@ namespace Cardboard
         const float OverloadHold = 1f;
         const float StaffedDefectRampSeconds = 120f;
         float staffedDefectTime;
-        bool operating, waitForInteractRelease, releaseLoad, resetLoad, attemptedLanding, landingFault;
+        bool operating, releaseLoad, resetLoad, attemptedLanding, landingFault;
         FactoryCraneLoad activeLoad, releasedLoad;
         float railInput, slewInput, hoistInput, precision;
         float railVelocity, slewVelocity;
@@ -123,8 +123,8 @@ namespace Cardboard
 
         public void ResetJob()
         {
-            if (slewHint) slewHint.text = game.MultiplayerPrototype ? "Q/E  SLEW" : "Q/F  SLEW";
-            if (exitHint) exitHint.text = game.MultiplayerPrototype ? "R  RESET / TAB  EXIT" : "R  RESET / E  EXIT";
+            if (slewHint) slewHint.text = "Q/E  SLEW";
+            if (exitHint) exitHint.text = "R  RESET / F  EXIT";
             ResetStaffedDefectProgress();
             if (!IsAvailable) return;
             foreach (var line in staffedLines) line.ResetLine();
@@ -176,7 +176,6 @@ namespace Cardboard
                     return forklift && forklift.Enter(player);
                 case CraneAccess.Console:
                     operating = true;
-                    waitForInteractRelease = true;
                     player.PlaceAtWorkAnchor(driverStand.position, false);
                     view = player == CardboardRunner.Player && Camera.main ? Camera.main.GetComponent<CardboardCamera>() : null;
                     if (view)
@@ -344,15 +343,14 @@ namespace Cardboard
                 Climb(forward * 2.5f * dt);
                 return;
             }
-            if (!waitForInteractRelease && keyboard.eKey.wasPressedThisFrame)
+            if (keyboard.fKey.wasPressedThisFrame && game.ConsumeCraneAccessKey())
             {
                 LeaveControls();
                 return;
             }
 
-            if (!keyboard.eKey.isPressed) waitForInteractRelease = false;
             railInput = Axis(keyboard.aKey.isPressed, keyboard.dKey.isPressed);
-            slewInput = Axis(keyboard.qKey.isPressed, keyboard.fKey.isPressed);
+            slewInput = Axis(keyboard.qKey.isPressed, keyboard.eKey.isPressed);
             hoistInput = mouse != null ? Axis(mouse.leftButton.isPressed, mouse.rightButton.isPressed) : 0f;
             precision = keyboard.leftShiftKey.isPressed ? .3f : 1f;
             releaseLoad |= keyboard.spaceKey.wasPressedThisFrame;
@@ -457,10 +455,8 @@ namespace Cardboard
             else if (climbBottom) Climb(forward * 2.5f * dt);
             else
             {
-                bool interact = (input & FactoryCoopControls.E) != 0;
-                if (!interact) waitForInteractRelease = false;
                 railInput = lateral;
-                slewInput = Axis((input & FactoryCoopControls.Q) != 0, interact && !waitForInteractRelease);
+                slewInput = Axis((input & FactoryCoopControls.Q) != 0, (input & FactoryCoopControls.E) != 0);
                 hoistInput = lift;
                 precision = (input & FactoryCoopControls.Precision) != 0 ? .3f : 1f;
             }

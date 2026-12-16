@@ -166,7 +166,9 @@ namespace Cardboard
             }
             if (shift.LocalUsesCrane)
             {
-                if (keyboard.tabKey.wasPressedThisFrame) Command(FactoryCoopAction.LeaveTool, frame);
+                bool leave = shift.LocalUsesForklift ? keyboard.tabKey.wasPressedThisFrame :
+                    keyboard.fKey.wasPressedThisFrame && game.ConsumeCraneAccessKey();
+                if (leave) Command(FactoryCoopAction.LeaveTool, frame);
                 if (keyboard.spaceKey.wasPressedThisFrame) Command(FactoryCoopAction.ToolSpace, frame);
                 if (keyboard.rKey.wasPressedThisFrame) Command(FactoryCoopAction.ToolReset, frame);
                 return;
@@ -204,7 +206,9 @@ namespace Cardboard
                 return;
             }
             var target = shift.Target(frame.Aim);
-            if (keyboard.eKey.wasPressedThisFrame)
+            bool interact = target && target.UsesCraneAccessKey ?
+                keyboard.fKey.wasPressedThisFrame && game.ConsumeCraneAccessKey() : keyboard.eKey.wasPressedThisFrame;
+            if (interact)
             {
                 Command(FactoryCoopAction.Interact, frame);
                 return;
@@ -856,7 +860,8 @@ namespace Cardboard
             if (shift.LocalCarriesTray)
                 prompt = game.lunch.CanReachCoopTable(localPlayer.transform.position) ? "E - set down the level tray" :
                     "LMB - balance left  |  RMB - balance right";
-            if (shift.LocalUsesCrane) prompt = "WASD / QE - movement  •  Mouse buttons - lift  •  Tab - leave";
+            if (shift.LocalUsesCrane) prompt = shift.LocalUsesForklift ? "WASD - drive  •  Mouse - lift  •  Tab - leave" :
+                "A/D - rail  •  Q/E - slew  •  Mouse - hoist  •  F - leave";
             if (shift.LocalPeels) prompt = "LMB + move - peel   •   mouse wheel - turn   •   E - leave";
             else if (shift.NearKitchen(localPlayer.transform.position) && !string.IsNullOrEmpty(shift.KitchenHint)) prompt = shift.KitchenHint;
             else if (target && target.TryGetComponent(out FactoryKitchenControl kitchenControl)) prompt = kitchenControl.Prompt;

@@ -40,7 +40,8 @@ namespace Cardboard
             { if(drawing) SetDrawingMode(false,false);return; }
             var keyboard=Keyboard.current;var mouse=Mouse.current;
             if(keyboard==null) return;
-            if(keyboard.fKey.wasPressedThisFrame) SetDrawingMode(!drawing);
+            if (keyboard.fKey.wasPressedThisFrame &&
+                (!CardboardFactoryGame.Instance || !CardboardFactoryGame.Instance.CraneAccessKeyUsed)) SetDrawingMode(!drawing);
             if(keyboard.escapeKey.wasPressedThisFrame && drawing) SetDrawingMode(false,false);
             if(!drawing) return;
             if(keyboard.cKey.wasPressedThisFrame)SetErasing(!Erasing);
