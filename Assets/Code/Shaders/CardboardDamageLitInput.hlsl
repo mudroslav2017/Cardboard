@@ -37,7 +37,7 @@
 // URP auxiliary passes only interpolate albedo UVs for alpha-tested materials.
 // Define this after reading SurfaceInput so its base-alpha test still uses the original material keyword.
 #if defined(CARDBOARD_DAMAGE_AUXILIARY_PASS) && defined(_CARDBOARD_DAMAGE) && !defined(_ALPHATEST_ON)
-    #define _ALPHATEST_ON
+    #define _ALPHATEST_ON 1
 #endif
 
 #endif

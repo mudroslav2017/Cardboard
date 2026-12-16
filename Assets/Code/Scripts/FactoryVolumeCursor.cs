@@ -24,7 +24,7 @@ namespace Cardboard
         public static void SetSystemVisible(bool requested)
         {
             // All gameplay systems share one owner, so opening a menu cannot reveal the OS cursor between frames.
-            bool visible=requested && !(owner && owner.isActiveAndEnabled && owner.focused);
+            bool visible=requested && !CardboardMarker.DrawingMode && !(owner && owner.isActiveAndEnabled && owner.focused);
             if(Cursor.visible!=visible)Cursor.visible=visible;
         }
         void OnEnable()
@@ -48,7 +48,7 @@ namespace Cardboard
         void LateUpdate(){Refresh(Time.unscaledDeltaTime);}
         public void Refresh(float dt)
         {
-            bool visible=focused && Mouse.current!=null && Cursor.lockState!=CursorLockMode.Locked;
+            bool visible=focused && Mouse.current!=null && Cursor.lockState!=CursorLockMode.Locked && !CardboardMarker.DrawingMode;
             if(overlay)
             {
                 overlay.enabled=visible || (menu && menu.BlocksGameplay);

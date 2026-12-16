@@ -28,9 +28,9 @@ Shader "Cardboard/Workshop Fluid Sprite"
 
             half4 Fragment(Varyings input) : SV_Target
             {
-                float2 point = input.uv * 2 - 1;
-                float alpha = 1 - smoothstep(.60, 1, length(point));
-                half glint = saturate(1 - length((point - float2(-.26, .23)) * 1.8)) * .74;
+                float2 samplePosition = input.uv * 2 - 1;
+                float alpha = 1 - smoothstep(.60, 1, length(samplePosition));
+                half glint = saturate(1 - length((samplePosition - float2(-.26, .23)) * 1.8)) * .74;
                 return half4(lerp(input.color.rgb, half3(.88, .98, 1), glint), alpha * input.color.a);
             }
             ENDHLSL
