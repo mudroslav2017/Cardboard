@@ -861,7 +861,7 @@ namespace Cardboard
                 prompt = game.lunch.CanReachCoopTable(localPlayer.transform.position) ? "E - set down the level tray" :
                     "LMB - balance left  |  RMB - balance right";
             if (shift.LocalUsesCrane) prompt = shift.LocalUsesForklift ? "WASD - drive  •  Mouse - lift  •  Tab - leave" :
-                "A/D - rail  •  Q/E - slew  •  Mouse - hoist  •  F - leave";
+                "A/D - rail  •  Q/E - slew  •  Mouse - hoist  •  F - leave\n" + game.craneJob.ControlStatus;
             if (shift.LocalPeels) prompt = "LMB + move - peel   •   mouse wheel - turn   •   E - leave";
             else if (shift.NearKitchen(localPlayer.transform.position) && !string.IsNullOrEmpty(shift.KitchenHint)) prompt = shift.KitchenHint;
             else if (target && target.TryGetComponent(out FactoryKitchenControl kitchenControl)) prompt = kitchenControl.Prompt;
@@ -869,7 +869,7 @@ namespace Cardboard
                 prompt = draggingWheel ? "Move the mouse clockwise to cut" :
                     station.CanInteract(control.part, control.number, shift.Local) ? prompt : "Control unavailable";
             if (!string.IsNullOrEmpty(prompt))
-                GUI.Box(new Rect(Screen.width / 2f - 180, Screen.height * .76f, 360, 32), prompt);
+                GUI.Box(new Rect(Screen.width / 2f - 180, Screen.height * .76f, 360, prompt.Contains('\n') ? 42 : 32), prompt);
         }
 
         void OnDestroy()

@@ -11,8 +11,8 @@ namespace Cardboard
 
         [Header("Ladder, roof and cab")]
         [SerializeField] Transform ladderBottom, ladderTop, ladderExit, catwalkLanding;
-        [SerializeField] Transform hatchBottom, hatchTop, cabinLanding, roofLanding, driverStand;
-        [SerializeField] TextMesh boardStatus, boardCount, slewHint, exitHint;
+        [SerializeField] FactoryCraneLadder accessLadder;
+        [SerializeField] Transform hatchBottom, hatchTop, cabinLanding, roofLanding, driverStand, console;
 
         [Header("Rail crane")]
         [SerializeField] Transform chassis, slew, minimumRail, maximumRail, tip;
@@ -38,7 +38,7 @@ namespace Cardboard
         CardboardRunner operatorPlayer;
         CardboardCamera view;
         FactoryCraneGauge loadGauge;
-        Transform climbBottom, climbTop, climbExitBelow, climbExitAbove;
+        Transform climbBottom, climbTop, climbExitBelow, climbExitAbove, climbEntry;
         Vector3 hatchStart, hatchEyeOffset;
         Quaternion hatchStartRotation, hatchViewRotation;
         float hatchElapsed;
@@ -59,6 +59,7 @@ namespace Cardboard
         TruckPhase truckPhase;
         int deliveries;
         bool coopReplica;
+        string remoteBoardStatus, remoteBoardCount;
 
         public bool HatchInMotion { get; private set; }
         public bool HoldsPlayer => operating || climbBottom != null || HatchInMotion || (forklift && forklift.Driving);
@@ -123,8 +124,6 @@ namespace Cardboard
 
         public void ResetJob()
         {
-            if (slewHint) slewHint.text = "Q/E  SLEW";
-            if (exitHint) exitHint.text = "R  RESET / F  EXIT";
             ResetStaffedDefectProgress();
             if (!IsAvailable) return;
             foreach (var line in staffedLines) line.ResetLine();
@@ -132,6 +131,7 @@ namespace Cardboard
             if (forklift) forklift.ResetVehicle();
             ClearMotorCommands();
             railVelocity = slewVelocity = 0f;
+            if (accessLadder) accessLadder.ResetLadder();
             Vector3 position = chassis.localPosition;
             position.x = startRail;
             chassis.localPosition = position;
@@ -180,7 +180,8 @@ namespace Cardboard
                     view = player == CardboardRunner.Player && Camera.main ? Camera.main.GetComponent<CardboardCamera>() : null;
                     if (view)
                     {
-                        view.transform.rotation = Quaternion.LookRotation(slew.forward - Vector3.up * .65f);
+                        var eyes = driverStand.position + Vector3.up * 1.62f;
+                        view.transform.rotation = Quaternion.LookRotation(hook.position - eyes);
                         view.AdoptCurrentView();
                     }
                     break;
@@ -194,18 +195,33 @@ namespace Cardboard
             climbTop = top;
             climbExitBelow = below;
             climbExitAbove = above;
-            operatorPlayer.PlaceAtWorkAnchor((fromTop ? top : bottom).position, false);
+            climbEntry = fromTop ? top : bottom;
+            if (accessLadder) accessLadder.SetRolled(false);
+            if (!EnterExtendedLadder()) operatorPlayer.PlaceAtWorkAnchor(operatorPlayer.transform.position, false);
+        }
+
+        bool EnterExtendedLadder()
+        {
+            if (accessLadder && !accessLadder.Extended) return false;
+            operatorPlayer.PlaceAtWorkAnchor(climbEntry.position, false);
+            climbEntry = null;
+            return true;
         }
 
         void Climb(float step)
         {
+            if (climbEntry && !EnterExtendedLadder()) return;
             if (Mathf.Abs(step) < .0001f) return;
-            Vector3 feet = operatorPlayer.transform.position;
-            feet.y = Mathf.Clamp(feet.y + step, climbBottom.position.y, climbTop.position.y);
-            operatorPlayer.transform.position = feet;
-            if (step > 0f && feet.y >= climbTop.position.y)
+            var bottom = climbBottom.position;
+            var top = climbTop.position;
+            float height = operatorPlayer.transform.position.y + step;
+            operatorPlayer.transform.position = Vector3.Lerp(bottom, top, Mathf.InverseLerp(bottom.y, top.y, height));
+            if (step > 0f && height >= top.y)
+            {
                 EndClimb(climbExitAbove.position);
-            else if (step < 0f && feet.y <= climbBottom.position.y)
+                if (accessLadder) accessLadder.SetRolled(true);
+            }
+            else if (step < 0f && height <= bottom.y)
                 EndClimb(climbExitBelow.position);
         }
 
@@ -245,7 +261,8 @@ namespace Cardboard
             float rung = Mathf.Sin(climb * 8f * Mathf.PI);
             hatchEyeOffset = hatchTop.right * (.035f * grip * rung) + Vector3.up * (grip * (-.18f + .04f * rung));
             var towardsLadder = Quaternion.LookRotation(-hatchTop.forward + Vector3.up * (enteringHatch ? -.48f : .24f));
-            var exitFacing = enteringHatch ? slew.forward : Vector3.ProjectOnPlane(landing - endOfLadder, Vector3.up);
+            var exitFacing = enteringHatch && console ? console.position - landing - Vector3.up * 1.62f :
+                enteringHatch ? slew.forward : Vector3.ProjectOnPlane(landing - endOfLadder, Vector3.up);
             var towardsExit = Quaternion.LookRotation(exitFacing);
             hatchViewRotation = Quaternion.Slerp(Quaternion.Slerp(hatchStartRotation, towardsLadder, stepOn), towardsExit, stepOff)
                 * Quaternion.Euler(0f, 0f, 2.2f * grip * rung);
@@ -300,6 +317,7 @@ namespace Cardboard
             if (forklift && forklift.Driving) forklift.LeaveSeat();
             operating = false;
             climbBottom = null;
+            climbEntry = null;
             HatchInMotion = false;
             ClearMotorCommands();
             railVelocity = slewVelocity = 0f;
@@ -403,17 +421,29 @@ namespace Cardboard
             operatorPlayer.transform.position = driverStand.position;
         }
 
-        void LateUpdate()
-        {
-            if (coopReplica) return;
-            string status = activeLoad && activeLoad.Spilled ? "REPLACING SPILLED LOAD" :
+        string BoardStatus => activeLoad && activeLoad.Spilled ? "REPLACING SPILLED LOAD" :
                 truckPhase == TruckPhase.Reversing ? "TRUCK REVERSING" :
                 truckPhase != TruckPhase.Parked ? "TRUCK DEPARTING" :
                 CarryingLoad ? (OnTrailer(activeLoad) ? "ON DECK / SPACE" : "LOAD ON HOOK") : "HOOK READY";
-            if (boardStatus.text != status) boardStatus.text = status;
-            string count = $"LOADS {deliveries}  /  TRUCK {truckDamage.Condition}%";
-            if (boardCount.text != count) boardCount.text = count;
-            UpdateLoadGauge(Time.unscaledDeltaTime);
+        string BoardCount => $"LOADS {deliveries}  /  TRUCK {truckDamage.Condition}%";
+        internal string ControlStatus => coopReplica ? $"{remoteBoardStatus}   |   {remoteBoardCount}" : $"{BoardStatus}   |   {BoardCount}";
+
+        void LateUpdate()
+        {
+            if (!coopReplica) UpdateLoadGauge(Time.unscaledDeltaTime);
+        }
+
+        void OnGUI()
+        {
+            if (!IsAvailable || game.MultiplayerPrototype || game.PlayerBlocked || game.CameraOverride ||
+                game.CaptureActive || CardboardMarker.DrawingMode) return;
+            string hint = operating ? "A/D  RAIL   Q/E  SLEW   MOUSE  HOIST   SPACE  RELEASE   R  RESET   F  EXIT" :
+                climbEntry ? "LADDER UNROLLING" : climbBottom ? "W/S  CLIMB" :
+                game.Focus && game.Focus.UsesCraneAccessKey ? game.FocusPrompt : null;
+            if (string.IsNullOrEmpty(hint)) return;
+            float width = Mathf.Min(Screen.width, 560f);
+            GUI.Box(new Rect((Screen.width - width) * .5f, Screen.height * .77f, width, operating ? 53f : 28f),
+                operating ? $"{ControlStatus}\n{hint}" : hint);
         }
 
         internal Transform[] PrepareCoopReplication(bool replica)
@@ -478,14 +508,16 @@ namespace Cardboard
 
         internal void ReadCoopBoard(FactoryCoopCraneState state)
         {
-            state.Status = boardStatus.text;
-            state.Counter = boardCount.text;
+            state.Status = BoardStatus;
+            state.Counter = BoardCount;
+            state.LadderRoll = accessLadder ? accessLadder.Progress : 0f;
         }
 
         internal void ApplyCoopBoard(FactoryCoopCraneState state)
         {
-            boardStatus.text = state.Status;
-            boardCount.text = state.Counter;
+            remoteBoardStatus = state.Status;
+            remoteBoardCount = state.Counter;
+            if (accessLadder && float.IsFinite(state.LadderRoll)) accessLadder.ApplyReplica(state.LadderRoll);
         }
 
         internal int BreakableWallCount => breakableWalls.Length;

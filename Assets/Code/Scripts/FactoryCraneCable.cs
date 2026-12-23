@@ -42,6 +42,9 @@ namespace Cardboard
             {
                 var sleeve = links[i].sleeve;
                 links[i].mesh = sleeve.GetComponent<MeshFilter>();
+                var position = sleeve.localPosition;
+                position.y = 0f;
+                sleeve.localPosition = position;
                 var scale = sleeve.localScale;
                 scale.y = half;
                 sleeve.localScale = scale;
