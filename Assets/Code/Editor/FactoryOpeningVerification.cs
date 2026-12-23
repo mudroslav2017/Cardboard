@@ -48,7 +48,7 @@ namespace Cardboard.Editor
             foreach(var worker in game.crowd.runners)worker.enabled=false;
             var people=game.crowd.runners.Where(w=>!w.isPlayer).Select(w=>w.puppet.GetComponentInChildren<FactoryWorkerAppearance>()).ToArray();
             Check(people.Length == 12 && people.Select(person => person.name).Distinct().Count() == ImportedCardboardCharacters.VariantCount,
-                "The twelve factory workers include all seven character designs");
+                "The twelve factory workers include all imported character designs");
             Check(people.All(p=>new[]{p.normal,p.suspicious,p.angry}.All(m=>m.GetFloat("_Cull")==0 && m.doubleSidedGI)),"All twelve character expression materials are double sided");
             ImportedCharacterInstaller.VerifyRuntime(Check);
             Check(game.lunch.diners.workers.Length==12 && game.lunch.diners.meals.Length==12 && game.lunch.diners.places.Length==12,"All twelve workers have dining places and meals");

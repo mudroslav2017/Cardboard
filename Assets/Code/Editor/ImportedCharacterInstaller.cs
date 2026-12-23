@@ -15,13 +15,15 @@ namespace Cardboard.Editor
         static readonly string[] Sources =
         {
             "Lera/Model/Human_Lera_1.fbx", "Kolya/Model/Human_Kolya.fbx", "Nastya/Model/Human_Nastya_1.fbx",
-            "human1/Model/human1.fbx", "human2/Model/human2.fbx", "human3/Model/human3.fbx", "human4/Model/human4.fbx"
+            "human1/Model/human1.fbx", "human2/Model/human2.fbx", "human3/Model/human3.fbx", "human4/Model/human4.fbx",
+            "workingperson/workingperson.fbx"
         };
         static readonly string[] Textures =
         {
             "Lera/Texture/Human_Lera_Normal.png", "Kolya/Texture/Kolya_Normal.png", "Nastya/Texture/Human_Nastya_Normal.png",
             "human1/Texture/M_human1_Base.png", "human2/Texture/M_human2_Base.png",
-            "human3/Texture/M_human3_Base.png", "human4/Texture/M_human4_Base.png"
+            "human3/Texture/M_human3_Base.png", "human4/Texture/M_human4_Base.png",
+            "workingperson/M_workingperson_Base.png"
         };
         static readonly string[] FaceStates = {"Normal","Suspicious","Angry"};
         const string SourceRoot = "Assets/Game_Assets/Cardboard/Humans/";
@@ -29,7 +31,8 @@ namespace Cardboard.Editor
         static Quaternion Facing(int variant)
         {
             string name = ImportedCardboardCharacters.NameForVariant(variant);
-            return name == "human1" || name == "human3" ? Quaternion.identity : Quaternion.Euler(0,180,0);
+            return name == "human1" || name == "human3" || name == "workingperson"
+                ? Quaternion.identity : Quaternion.Euler(0,180,0);
         }
 
         static string TexturePath(int variant)

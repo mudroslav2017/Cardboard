@@ -9,6 +9,7 @@ namespace Cardboard
         [field: SerializeField] internal bool ProductionWorker { get; set; }
         public int personality;
         public Transform puppet;
+        public Terrain yard;
         public float speed;
         public float JumpHeight => jumpHeight;
         public Vector3 Velocity => velocity;
@@ -64,6 +65,18 @@ namespace Cardboard
         {
             TickMovement(Mathf.Min(Time.deltaTime,.05f));
         }
+        // The yard terrain is cut out under the factory. Keep the existing room limits
+        // inside those holes, and use the fence colliders for the outdoor perimeter.
+        bool OnYard(Vector3 point)
+        {
+            var data = yard.terrainData;
+            Vector3 local = point - yard.transform.position;
+            int x = Mathf.FloorToInt(local.x * data.holesResolution / data.size.x);
+            int z = Mathf.FloorToInt(local.z * data.holesResolution / data.size.z);
+            return x >= 0 && z >= 0 && x < data.holesResolution && z < data.holesResolution &&
+                   !data.IsHole(x, z);
+        }
+
         public void TickMovement(float dt)
         {
             if (dt<=0) return;
@@ -77,7 +90,8 @@ namespace Cardboard
             var diners = factory && factory.lunch ? factory.lunch.diners : null;
             bool galleryDiner = !isPlayer && diners && diners.UsesGalleryRoutes && diners.Guides(this);
             var walkingCrane = galleryDiner ? factory.craneJob : crane;
-            bool hallPhysics = walkingCrane && !InSewer && walkingCrane.InHall(transform.position);
+            bool outdoors = isPlayer && yard && !InSewer && OnYard(transform.position);
+            bool hallPhysics = outdoors || (walkingCrane && !InSewer && walkingCrane.InHall(transform.position));
             if(factory && factory.intro && factory.intro.ControlsWorker(this))return;
             if(factory && factory.captureSequence && factory.captureSequence.ControlsWorkers && !isPlayer) return;
             bool solo = factory && !factory.MultiplayerPrototype;
@@ -187,7 +201,7 @@ namespace Cardboard
             }
             Vector3 beforeStep = transform.position;
             Vector3 position=beforeStep+velocity*dt;
-            if(factory)
+            if(factory && !outdoors)
             {
                 bool inCanteen=position.z<CardboardFactoryWorld.CanteenNorth+.25f;
                 float west=inCanteen?CardboardFactoryWorld.CanteenWest:CardboardFactoryWorld.WorkshopWest;
@@ -198,7 +212,7 @@ namespace Cardboard
                 if (!hallPhysics)
                     position.z=Mathf.Clamp(position.z,CardboardFactoryWorld.CanteenSouth+.4f,CardboardFactoryWorld.WorkshopNorth-.4f);
             }
-            else
+            else if (!factory)
             {
                 float boundary=position.x*position.x/(10.7f*10.7f)+position.z*position.z/(7.2f*7.2f);
                 if (boundary>1) { position.x/=Mathf.Sqrt(boundary); position.z/=Mathf.Sqrt(boundary); }
@@ -208,7 +222,7 @@ namespace Cardboard
                 if (hallPhysics)
                 {
                     MoveWithGravity(position - transform.position, dt);
-                    if (transform.position.y < -2f) PlaceAtWorkAnchor(walkingCrane.RecoveryPoint, true);
+                    if (transform.position.y < -2f && walkingCrane) PlaceAtWorkAnchor(walkingCrane.RecoveryPoint, true);
                 }
                 else if (paperGrounding)
                     MoveWithGravity(Vector3.ClampMagnitude(position - transform.position, speed * dt), dt);

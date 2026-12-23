@@ -7,7 +7,7 @@ namespace Cardboard
         static readonly string[] Names =
         {
             "HumanLera", "HumanKolya", "HumanNastya",
-            "human1", "human2", "human3", "human4"
+            "human1", "human2", "human3", "human4", "workingperson"
         };
 
         public static int VariantCount => Names.Length;
